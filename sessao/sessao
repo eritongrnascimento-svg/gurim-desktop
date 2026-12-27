@@ -1,0 +1,19 @@
+#!/bin/sh
+# Entrada da sessão Gurim Desktop: lê as telas, o teclado e o cursor do usuário e liga o compositor.
+L=/usr/lib/gurim-desktop
+$L/preparar || echo "gurim-desktop: não consegui ler os ajustes; uso o padrão" >&2
+[ -s "$XDG_RUNTIME_DIR/gurim-desktop/umbriel.toml" ] || { echo "gurim-desktop: sem configuração, saindo" >&2; exit 0; }
+# O gerenciador de serviços do usuário pode ser de antes da instalação ou de uma atualização.
+systemctl --user daemon-reload
+# Nesta sessão os itens do Plasma somem dos menus. Ao sair, a variável volta ao que era.
+antes=$(systemctl --user show-environment | sed -n 's/^XDG_DATA_DIRS=//p')
+export XDG_DATA_DIRS="/usr/share/gurim-desktop/ocultar:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+$L/bin/start-umbriel &
+p=$!
+trap 'kill -TERM $p 2>/dev/null' HUP INT TERM
+while kill -0 $p 2>/dev/null; do wait $p; r=$?; done
+[ "$r" = 0 ] || echo "gurim-desktop: o compositor terminou com o código $r" >&2
+systemctl --user unset-environment XDG_DATA_DIRS QT_QPA_PLATFORMTHEME XCURSOR_THEME XCURSOR_SIZE
+[ -z "$antes" ] || systemctl --user set-environment "XDG_DATA_DIRS=$antes"
+# Sempre 0: o SDDM entende o código 1 como erro de senha e deixa a tela preta, sem voltar à tela de entrada.
+exit 0

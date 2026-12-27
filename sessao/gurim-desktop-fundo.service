@@ -1,0 +1,10 @@
+[Unit]
+Description=Papel de parede do Gurim Desktop
+PartOf=graphical-session.target
+After=umbriel.service
+
+[Service]
+ExecStart=/usr/lib/gurim-desktop/preparar --fundo
+Restart=always
+RestartSec=1
+Slice=background.slice

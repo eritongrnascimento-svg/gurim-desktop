@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Gurim Desktop (teste)
+Comment=Gurim Shell com o compositor Umbriel
+Exec=/usr/lib/gurim-desktop/sessao
+Type=Application
+DesktopNames=Umbriel

@@ -1,0 +1,9 @@
+gurim-desktop (0.1.0~alfa1) resolute; urgency=medium
+
+  * Primeira versão de testes: sessão opcional com a Gurim Shell sobre o
+    Umbriel 1.1.0 sem alterações.
+  * Pergunta o gerenciador de arquivos padrão quando há mais de um.
+  * Bloqueio de tela, também ao suspender.
+  * Telas, teclado, cursor e papel de parede lidos do Plasma, sem gravar nele.
+
+ -- Gurim OS <contato@gurimos.cloud>  Sun, 27 Dec 2026 18:00:00 -0300

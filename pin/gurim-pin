@@ -1,0 +1,17 @@
+#!/usr/bin/python3 -I
+"""gurim-pin definir | apagar: PIN para entrar no Gurim e desbloquear a tela. O sudo continua pedindo a senha."""
+import getpass, subprocess, sys
+SERVICO = "/usr/lib/gurim-pin/gurim-pin-servico"
+acao = sys.argv[1] if len(sys.argv) == 2 else ""
+if acao == "definir":
+    pin = getpass.getpass("Novo PIN (4 a 12 números): ")
+    if pin != getpass.getpass("Repita o PIN: "):
+        sys.exit("Os dois PINs são diferentes. Nada mudou.")
+    print("Agora confirme com a sua senha.")
+    r = subprocess.run(["pkexec", SERVICO, "--definir"], input=pin + "\n", text=True).returncode
+elif acao == "apagar":
+    r = subprocess.run(["pkexec", SERVICO, "--apagar"]).returncode
+else:
+    sys.exit("uso: gurim-pin definir | gurim-pin apagar")
+print("Pronto." if r == 0 else "Nada mudou.")
+sys.exit(r)

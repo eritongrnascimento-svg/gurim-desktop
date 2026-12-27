@@ -1,0 +1,16 @@
+#!/bin/sh
+# Liga ou desliga o PIN na tela de entrada (sddm) e no bloqueio (swaylock). Nunca toca em sudo, su, polkit ou common-auth.
+set -eu
+linha='auth [success=done default=ignore] pam_exec.so quiet expose_authtok /usr/lib/gurim-pin/conferir # gurim-pin'
+for s in sddm swaylock; do
+  f=/etc/pam.d/$s
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  n=$(mktemp "/etc/pam.d/.$s.XXXXXX")
+  case $1 in
+    ligar) awk -v l="$linha" '/# gurim-pin$/{next} !feito && /^(@include[ \t]+common-auth|auth[ \t]+include[ \t]+(login|common-auth|system-auth))/{print l; feito=1} {print}' "$f" > "$n" ;;
+    desligar) sed '/# gurim-pin$/d' "$f" > "$n" ;;
+    *) rm -f "$n"; echo "uso: pam ligar|desligar" >&2; exit 2 ;;
+  esac
+  if [ ! -s "$n" ] || cmp -s "$n" "$f"; then rm -f "$n"; continue; fi
+  chmod --reference="$f" "$n"; chown --reference="$f" "$n"; mv -f "$n" "$f"
+done

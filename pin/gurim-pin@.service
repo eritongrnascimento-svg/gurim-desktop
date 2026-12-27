@@ -1,0 +1,25 @@
+[Unit]
+Description=Conferência do PIN de entrada do Gurim
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/lib/gurim-pin/gurim-pin-servico
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+RuntimeMaxSec=20
+StateDirectory=gurim-pin
+StateDirectoryMode=0700
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service

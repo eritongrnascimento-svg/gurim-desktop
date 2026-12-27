@@ -1,0 +1,12 @@
+[Unit]
+Description=Ícones da bandeja no Gurim Desktop
+PartOf=graphical-session.target
+After=umbriel.service
+
+[Service]
+ExecStart=/usr/lib/gurim-desktop/bandeja
+Restart=always
+Type=dbus
+BusName=org.kde.StatusNotifierWatcher
+RestartSec=1
+Slice=background.slice

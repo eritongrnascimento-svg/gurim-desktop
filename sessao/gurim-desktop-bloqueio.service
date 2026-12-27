@@ -1,0 +1,12 @@
+[Unit]
+Description=Bloqueio ao suspender e pelo menu no Gurim Desktop
+PartOf=graphical-session.target
+After=umbriel.service
+
+[Service]
+ExecStart=/usr/bin/swayidle -w lock /usr/lib/gurim-desktop/bloquear before-sleep /usr/lib/gurim-desktop/bloquear
+Restart=always
+RestartSec=1
+# Reiniciar esta peça não pode derrubar uma tela já bloqueada.
+KillMode=process
+Slice=session.slice

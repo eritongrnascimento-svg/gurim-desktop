@@ -1,0 +1,125 @@
+#!/usr/bin/python3
+"""Pergunta qual gerenciador de arquivos abre as pastas no Gurim Desktop.
+
+A escolha vai para ~/.config/umbriel-mimeapps.list, que só esta sessão lê: no Plasma nada muda.
+Com --primeira (ao entrar), só aparece se houver mais de um instalado e a pessoa ainda não tiver escolhido.
+"""
+import configparser, os, sys
+sys.path.insert(0, "/usr/lib/gurim")
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gio, Gtk  # noqa: E402
+import gurim_motor as M  # noqa: E402
+
+TIPO = "inode/directory"
+ARQUIVO = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "umbriel-mimeapps.list")
+CSS = """
+window.ea { background: @m_opaco; }
+.ea-titulo { font-size: 19px; font-weight: 700; color: @m_texto; }
+.ea-nota { color: @m_suave; }
+.ea-app { background: @m_card; background-image: none; border: 1px solid @m_linha; border-radius: 4px; padding: 22px 26px;
+  box-shadow: none; color: @m_texto; text-shadow: none; }
+.ea-app:hover, .ea-app:focus { background: @m_card2; border-color: @m_destaque; }
+.ea-nome { font-weight: 600; }
+.ea-atual { font-size: 11px; color: @m_fraco; }
+"""
+
+
+def ler():
+    c = configparser.RawConfigParser(strict=False, delimiters=("=",))
+    c.optionxform = str
+    try:
+        c.read(ARQUIVO, encoding="utf-8")
+    except (configparser.Error, OSError, UnicodeError):
+        c.clear()
+    return c
+
+
+def gerenciadores():
+    achados = {}
+    for a in Gio.AppInfo.get_all_for_type(TIPO):
+        if a.should_show() and "FileManager" in (a.get_categories() or "").split(";"):
+            achados.setdefault(a.get_id(), a)
+    # O do Gurim primeiro; os outros por nome.
+    return sorted(achados.values(), key=lambda a: (not a.get_id().startswith("io.github.gurim."), a.get_name().lower()))
+
+
+def gravar(ident):
+    c = ler()
+    if not c.has_section("Default Applications"):
+        c.add_section("Default Applications")
+    c.set("Default Applications", TIPO, ident)
+    os.makedirs(os.path.dirname(ARQUIVO), exist_ok=True)
+    with open(ARQUIVO + ".novo", "w", encoding="utf-8") as f:
+        c.write(f, space_around_delimiters=False)
+    os.replace(ARQUIVO + ".novo", ARQUIVO)
+
+
+class Janela(Gtk.Window):
+    def __init__(self, apps, atual):
+        super().__init__(title="Gerenciador de arquivos", resizable=False)
+        self.set_icon_name("system-file-manager")
+        M.aplicar(self, CSS)
+        # Sem barra própria: o compositor põe a barra de título, com os mesmos botões de todas as janelas.
+        self.get_style_context().add_class("ea")
+        self.atual, self.escolhido = atual, False
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=28)
+        for texto, classe in (("Qual deles abre as suas pastas?", "ea-titulo"),
+                              ("Vale só no Gurim Desktop. No Plasma, fica como está.", "ea-nota")):
+            r = Gtk.Label(label=texto, xalign=0)
+            r.get_style_context().add_class(classe)
+            caixa.pack_start(r, False, False, 0)
+        linha = Gtk.Box(spacing=14, homogeneous=True, margin_top=14)
+        for a in apps:
+            linha.pack_start(self.cartao(a), True, True, 0)
+        caixa.pack_start(linha, True, True, 0)
+        self.add(caixa)
+        self.connect("key-press-event", lambda _j, e: self.close() if e.keyval == Gdk.KEY_Escape else None)
+        self.connect("destroy", self.fim)
+
+    def cartao(self, app):
+        b = Gtk.Button()
+        b.get_style_context().add_class("ea-app")
+        c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        i = Gtk.Image.new_from_gicon(app.get_icon() or Gio.ThemedIcon.new("system-file-manager"), Gtk.IconSize.DIALOG)
+        i.set_pixel_size(72)
+        c.pack_start(i, False, False, 0)
+        for texto, classe in ((app.get_name(), "ea-nome"), ("Em uso" if app.get_id() == self.atual else " ", "ea-atual")):
+            r = Gtk.Label(label=texto)
+            r.get_style_context().add_class(classe)
+            c.pack_start(r, False, False, 0)
+        b.add(c)
+        b.connect("clicked", self.escolher, app.get_id())
+        return b
+
+    def escolher(self, _b, ident):
+        gravar(ident)
+        self.escolhido = True
+        self.close()
+
+    def fim(self, *_):
+        # Fechar sem escolher mantém o atual e não pergunta de novo a cada entrada.
+        if not self.escolhido and self.atual:
+            gravar(self.atual)
+        Gtk.main_quit()
+
+
+def main():
+    if not Gtk.init_check()[0]:
+        sys.exit("sem tela disponível")
+    apps = gerenciadores()
+    ids = [a.get_id() for a in apps]
+    if "--primeira" in sys.argv[1:]:
+        salvo = ler().get("Default Applications", TIPO, fallback="").strip(";")
+        if len(apps) < 2 or salvo in ids:
+            return
+    if not apps:
+        sys.exit("nenhum gerenciador de arquivos instalado")
+    padrao = Gio.AppInfo.get_default_for_type(TIPO, False)
+    Janela(apps, padrao.get_id() if padrao and padrao.get_id() in ids else ids[0]).show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

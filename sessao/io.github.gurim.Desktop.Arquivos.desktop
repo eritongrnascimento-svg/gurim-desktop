@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Gerenciador de arquivos padrão
+Comment=Escolhe qual app abre as pastas no Gurim Desktop
+Exec=/usr/lib/gurim-desktop/escolher-arquivos
+Icon=system-file-manager
+Categories=Settings;
+OnlyShowIn=Umbriel;umbriel;

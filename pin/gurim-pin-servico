@@ -1,0 +1,113 @@
+#!/usr/bin/python3 -I
+"""Guarda e confere o PIN de entrada. Roda como root, uma vez por conexão, ligado pelo gurim-pin.socket.
+
+Pedido: uma linha JSON. {"acao": "conferir", "usuario": NOME, "pin": PIN}
+Root confere qualquer usuário; os demais, só a si mesmos. O sudo não usa este serviço.
+`--definir` e `--apagar` são chamados pelo pkexec, que já confirmou a senha da pessoa.
+"""
+import fcntl, hashlib, hmac, json, os, pwd, re, secrets, socket, struct, subprocess, sys, time
+
+PASTA = "/var/lib/gurim-pin"
+TENTATIVAS, ESPERA = 5, 15 * 60
+FORMATO = re.compile(r"[0-9]{4,12}")
+CUSTO = dict(n=2**15, r=8, p=1, maxmem=64 * 1024 * 1024, dklen=32)
+
+
+def resumo(pin, sal):
+    return hashlib.scrypt(pin.encode(), salt=sal, **CUSTO)
+
+
+def fraco(pin):
+    passos = {(int(b) - int(a)) % 10 for a, b in zip(pin, pin[1:])}
+    return len(passos) == 1 and passos <= {0, 1, 9}
+
+
+def gravar(f, dados):
+    f.seek(0)
+    f.truncate()
+    json.dump(dados, f)
+    f.flush()
+    os.fsync(f.fileno())
+
+
+def conferir(uid, pin):
+    if not FORMATO.fullmatch(pin):
+        return False  # É uma senha comum: não conta como erro de PIN.
+    try:
+        f = open(f"{PASTA}/{uid}", "r+")
+    except FileNotFoundError:
+        return False
+    with f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        d = json.load(f)
+        agora = time.time()
+        # Relógio adiantado e depois corrigido não pode prender o PIN para sempre.
+        if d["erros"] >= TENTATIVAS and 0 <= agora - d["ultimo"] < ESPERA:
+            return False
+        if d["erros"] >= TENTATIVAS:
+            d["erros"] = 0
+        # O erro é gravado antes da conta: desligar no meio não devolve tentativas.
+        d.update(erros=d["erros"] + 1, ultimo=agora)
+        gravar(f, d)
+        certo = hmac.compare_digest(resumo(pin, bytes.fromhex(d["sal"])), bytes.fromhex(d["resumo"]))
+        if certo:
+            d["erros"] = 0
+            gravar(f, d)
+        return certo
+
+
+def atender():
+    s = socket.socket(fileno=0)
+    s.settimeout(5)
+    _, uid, _ = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    linha = b""
+    while not linha.endswith(b"\n") and len(linha) < 4096:
+        parte = s.recv(4096)
+        if not parte:
+            break
+        linha += parte
+    ok = False
+    try:
+        p = json.loads(linha)
+        alvo = pwd.getpwnam(p["usuario"]).pw_uid
+        if p["acao"] == "conferir" and alvo != 0 and uid in (0, alvo):
+            ok = conferir(alvo, p["pin"])
+    except (ValueError, KeyError, TypeError, OSError) as e:
+        print(f"pedido recusado: {type(e).__name__}", file=sys.stderr)
+    s.sendall(b"sim\n" if ok else b"nao\n")
+
+
+def quem():
+    uid = int(os.environ["PKEXEC_UID"])
+    if uid == 0:
+        sys.exit("o PIN não vale para o root")
+    return uid
+
+
+def definir():
+    uid, pin = quem(), sys.stdin.readline(64).strip()
+    if not FORMATO.fullmatch(pin):
+        sys.exit("O PIN precisa ter de 4 a 12 números.")
+    # Pasta pessoal cifrada só abre com a senha: entrar por PIN deixaria a pessoa sem os arquivos.
+    if os.path.exists(f"/home/.ecryptfs/{pwd.getpwuid(uid).pw_name}"):
+        sys.exit("Sua pasta pessoal é cifrada e só abre com a senha. O PIN não pode ser usado nesta conta.")
+    if fraco(pin):
+        sys.exit("Esse PIN é fácil demais. Evite sequências e números repetidos.")
+    os.makedirs(PASTA, mode=0o700, exist_ok=True)
+    sal, tmp = secrets.token_bytes(16), f"{PASTA}/.{uid}.novo"
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        gravar(f, {"sal": sal.hex(), "resumo": resumo(pin, sal).hex(), "erros": 0, "ultimo": 0})
+    os.replace(tmp, f"{PASTA}/{uid}")
+    subprocess.run(["/usr/lib/gurim-pin/pam", "ligar"], check=True)
+
+
+def apagar():
+    try:
+        os.unlink(f"{PASTA}/{quem()}")
+    except FileNotFoundError:
+        pass
+    if not [a for a in os.listdir(PASTA) if a.isdigit()]:
+        subprocess.run(["/usr/lib/gurim-pin/pam", "desligar"], check=True)
+
+
+{"--definir": definir, "--apagar": apagar}.get(" ".join(sys.argv[1:]), atender)()

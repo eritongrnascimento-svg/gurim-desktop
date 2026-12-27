@@ -1,0 +1,16 @@
+#!/usr/bin/python3 -I
+"""Chamado pelo PAM (pam_exec): pergunta ao serviço se o que foi digitado é o PIN. Qualquer falha cai na senha."""
+import json, os, socket, sys
+try:
+    if os.environ.get("PAM_TYPE") != "auth":
+        sys.exit(1)
+    pin = sys.stdin.buffer.read(512).rstrip(b"\0\n").decode()
+    if not (pin.isascii() and pin.isdigit()):
+        sys.exit(1)  # Senha comum: nem sai deste processo.
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(5)
+    s.connect("/run/gurim-pin.sock")
+    s.sendall(json.dumps({"acao": "conferir", "usuario": os.environ["PAM_USER"], "pin": pin}).encode() + b"\n")
+    sys.exit(0 if s.recv(16) == b"sim\n" else 1)
+except Exception:
+    sys.exit(1)

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Gurim OS</vendor>
+  <action id="io.github.gurim.pin.mudar">
+    <description>Mudar o PIN de entrada</description>
+    <message>Digite a sua senha para mudar o PIN de entrada</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/gurim-pin/gurim-pin-servico</annotate>
+  </action>
+</policyconfig>

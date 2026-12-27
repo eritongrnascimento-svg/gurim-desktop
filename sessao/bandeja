@@ -1,0 +1,65 @@
+#!/usr/bin/python3 -I
+"""Bandeja: anota quais apps têm ícone (org.kde.StatusNotifierWatcher), para a Ilha mostrar. No Plasma quem faz isso é o kded."""
+import re, sys
+from gi.repository import Gio, GLib
+
+NOME, CAMINHO, LIMITE = "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", 256
+IFACE = Gio.DBusNodeInfo.new_for_xml(f"""<node><interface name="{NOME}">
+<method name="RegisterStatusNotifierItem"><arg name="service" type="s" direction="in"/></method>
+<method name="RegisterStatusNotifierHost"><arg name="service" type="s" direction="in"/></method>
+<property name="RegisteredStatusNotifierItems" type="as" access="read"/>
+<property name="IsStatusNotifierHostRegistered" type="b" access="read"/>
+<property name="ProtocolVersion" type="i" access="read"/>
+<signal name="StatusNotifierItemRegistered"><arg type="s"/></signal>
+<signal name="StatusNotifierItemUnregistered"><arg type="s"/></signal>
+<signal name="StatusNotifierHostRegistered"/><signal name="StatusNotifierHostUnregistered"/>
+</interface></node>""").interfaces[0]
+itens, hosts, laco = {}, {}, GLib.MainLoop()  # chave -> vigia do nome no barramento
+
+
+def avisar(con, sinal, chave=None):
+    con.emit_signal(None, CAMINHO, NOME, sinal, GLib.Variant("(s)", (chave,)) if chave else None)
+    mudou = {"RegisteredStatusNotifierItems": GLib.Variant("as", list(itens)), "IsStatusNotifierHostRegistered": GLib.Variant("b", bool(hosts))}
+    con.emit_signal(None, CAMINHO, "org.freedesktop.DBus.Properties", "PropertiesChanged", GLib.Variant("(sa{sv}as)", (NOME, mudou, [])))
+
+
+def anotar(con, lista, chave, dono, entrou, saiu):
+    if chave in lista or len(lista) >= LIMITE:
+        return
+    def sumiu(_c, _n):
+        vigia = lista.pop(chave, None)
+        if vigia:
+            Gio.bus_unwatch_name(vigia)
+            avisar(con, saiu, chave if lista is itens else None)
+    lista[chave] = Gio.bus_watch_name_on_connection(con, dono, Gio.BusNameWatcherFlags.NONE, None, sumiu)
+    avisar(con, entrou, chave if lista is itens else None)
+
+
+def chamada(con, remetente, _cam, _if, metodo, args, resposta):
+    pedido = args.unpack()[0]
+    # O app manda o nome no barramento ou só o caminho do objeto (caso do Ayatana/Electron).
+    dono, caminho = (remetente, pedido) if pedido.startswith("/") else (pedido or remetente, "/StatusNotifierItem")
+    if not Gio.dbus_is_name(dono) or not re.fullmatch(r"(/[A-Za-z0-9_]+)+", caminho):
+        resposta.return_dbus_error("org.freedesktop.DBus.Error.InvalidArgs", "nome inválido")
+        return
+    if metodo == "RegisterStatusNotifierItem":
+        anotar(con, itens, dono + caminho, dono, "StatusNotifierItemRegistered", "StatusNotifierItemUnregistered")
+    else:
+        anotar(con, hosts, dono, dono, "StatusNotifierHostRegistered", "StatusNotifierHostUnregistered")
+    resposta.return_value(None)
+
+
+def ler(_con, _rem, _cam, _if, prop):
+    return {"RegisteredStatusNotifierItems": GLib.Variant("as", list(itens)), "ProtocolVersion": GLib.Variant("i", 0),
+            "IsStatusNotifierHostRegistered": GLib.Variant("b", bool(hosts))}[prop]
+
+
+def perdeu(*_):
+    print("a bandeja já tem dono ou o barramento caiu", file=sys.stderr)
+    laco.quit()
+
+
+Gio.bus_own_name(Gio.BusType.SESSION, NOME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE,
+                 lambda con, _n: con.register_object(CAMINHO, IFACE, chamada, ler, None), None, perdeu)
+laco.run()
+sys.exit(1)

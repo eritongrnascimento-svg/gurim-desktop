@@ -1,0 +1,148 @@
+#!/usr/bin/python3 -I
+"""Lê telas, teclado e cursor já escolhidos no Plasma e gera a configuração desta sessão.
+
+Só leitura: nada é gravado nos arquivos do usuário. O resultado fica em $XDG_RUNTIME_DIR e some ao sair.
+`--fundo` mostra o papel de parede em uso no Plasma; `--imagem` só diz qual é.
+"""
+import configparser, glob, json, os, re, subprocess, sys
+
+BASE = "/usr/share/gurim-desktop/umbriel.toml"
+UMBRIEL = "/usr/lib/gurim-desktop/bin/umbriel"
+FUNDO = "/usr/share/wallpapers/Gurim-MataAtlantica"
+CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+GIRO = {"Rotated90": "90", "Rotated180": "180", "Rotated270": "270", "Flipped": "flipped",
+        "Flipped90": "flipped-90", "Flipped180": "flipped-180", "Flipped270": "flipped-270"}
+
+
+def ini(nome):
+    c = configparser.RawConfigParser(strict=False, delimiters=("=",))
+    c.optionxform = str
+    try:
+        c.read(os.path.join(CONF, nome), encoding="utf-8")
+    except (configparser.Error, OSError, UnicodeError):
+        pass
+    return c
+
+
+def conectadas():
+    nomes = set()
+    for s in glob.glob("/sys/class/drm/card*-*/status"):
+        with open(s) as f:
+            if f.read().strip() == "connected":
+                nomes.add(re.sub(r"^card\d+-", "", os.path.basename(os.path.dirname(s))))
+    return nomes
+
+
+def telas():
+    with open(os.path.join(CONF, "kwinoutputconfig.json"), encoding="utf-8") as f:
+        dados = {s["name"]: s["data"] for s in json.load(f)}
+    todas, ligadas = dados["outputs"], conectadas()
+    # O arranjo certo é o que tem exatamente as telas ligadas agora.
+    for arranjo in dados["setups"]:
+        itens = [(todas[i["outputIndex"]], i) for i in arranjo["outputs"]]
+        if {t.get("connectorName") for t, _ in itens} == ligadas:
+            break
+    else:
+        return []
+    # Uma lista que desliga tudo deixaria a pessoa no escuro.
+    if not any(i.get("enabled", True) for _, i in itens):
+        return []
+    linhas = []
+    for t, i in itens:
+        linhas.append(f'[output.{json.dumps(t["connectorName"])}]')
+        if not i.get("enabled", True):
+            linhas += ["enabled = false", ""]
+            continue
+        m = t.get("mode") or {}
+        if m.get("width") and m.get("refreshRate"):
+            linhas.append(f'mode = "{int(m["width"])}x{int(m["height"])}@{m["refreshRate"] / 1000:g}"')
+        linhas.append(f'position = [{int(i["position"]["x"])}, {int(i["position"]["y"])}]')
+        escala = float(t.get("scale") or 1)
+        linhas.append(f"scale = {escala if 0.5 <= escala <= 5 else 1.0}")
+        if t.get("transform") in GIRO:
+            linhas.append(f'transform = "{GIRO[t["transform"]]}"')
+        linhas.append("")
+    return linhas
+
+
+def teclado():
+    c = ini("kxkbrc")
+    if c.get("Layout", "Use", fallback="false").lower() == "true" and c.get("Layout", "LayoutList", fallback=""):
+        layout, variante = c.get("Layout", "LayoutList"), c.get("Layout", "VariantList", fallback="")
+    else:
+        try:
+            with open("/etc/default/keyboard", encoding="utf-8") as f:
+                d = dict(re.findall(r'^(XKB\w+)="?([^"\n]*)"?', f.read(), re.M))
+        except OSError:
+            d = {}
+        layout, variante = d.get("XKBLAYOUT") or "br", d.get("XKBVARIANT", "")
+    linhas = ["[input.keyboard]", f"layout = {json.dumps(layout)}"]
+    if variante.strip(","):
+        linhas.append(f"variant = {json.dumps(variante)}")
+    return linhas + [""]
+
+
+def cursor():
+    c = ini("kcminputrc")
+    linhas = ["[environment]", f'XCURSOR_THEME = {json.dumps(c.get("Mouse", "cursorTheme", fallback="Gurim"))}']
+    tam = c.get("Mouse", "cursorSize", fallback="24")
+    return linhas + [f'XCURSOR_SIZE = "{int(tam) if tam.isdigit() else 24}"', ""]
+
+
+def imagem(caminho):
+    """Aceita um arquivo ou um pacote de papel de parede; do pacote, usa a maior imagem."""
+    caminho = re.sub(r"^file://", "", caminho)
+    if os.path.isfile(caminho):
+        return caminho
+    achadas = glob.glob(os.path.join(glob.escape(caminho), "contents/images/*x*.*"))
+    def area(a):
+        n = re.match(r"(\d+)x(\d+)", os.path.basename(a))
+        return int(n[1]) * int(n[2]) if n else 0
+    return max(achadas, key=area, default=None)
+
+
+def papel():
+    c = ini("plasma-org.kde.plasma.desktop-appletsrc")
+    achados = []
+    for s in c.sections():
+        n = re.fullmatch(r"Containments\]\[(\d+)\]\[Wallpaper\]\[org\.kde\.image\]\[General", s)
+        if n and c.has_option(s, "Image"):
+            tela = c.get(f"Containments][{n[1]}", "lastScreen", fallback="9")
+            achados.append((tela != "0", c.get(s, "Image")))
+    for _, i in sorted(achados, key=lambda a: a[0]):
+        if imagem(i):
+            return imagem(i)
+    return imagem(FUNDO)
+
+
+def main():
+    if sys.argv[1:] == ["--imagem"]:
+        print(papel() or "")
+        return
+    if sys.argv[1:] == ["--fundo"]:
+        i = papel()
+        os.execvp("swaybg", ["swaybg", "-m", "fill", "-i", i] if i else ["swaybg", "-c", "#0A1430"])
+    pasta = os.path.join(os.environ["XDG_RUNTIME_DIR"], "gurim-desktop")
+    os.makedirs(pasta, mode=0o700, exist_ok=True)
+    alvo = os.path.join(pasta, "umbriel.toml")
+
+    def aceita(linhas):
+        with open(alvo, "w", encoding="utf-8") as g:
+            g.write("\n".join(linhas))
+        return subprocess.run([UMBRIEL, "config", "validate", "-c", alvo], stdout=sys.stderr).returncode == 0
+
+    # Um pedaço ilegível ou recusado fica de fora sem derrubar os outros nem a sessão.
+    certo = ["[include]", f"files = [{json.dumps(BASE)}]", ""]
+    pessoal = ["[include.optional]", f'files = [{json.dumps(os.path.join(CONF, "gurim-desktop/umbriel.toml"))}]', ""]
+    for nome, parte in (("arquivo do usuário", lambda: pessoal), ("telas", telas), ("teclado", teclado), ("cursor", cursor)):
+        try:
+            if aceita(certo + parte()):
+                certo += parte()
+            else:
+                print(f"gurim-desktop: {nome}: recusado, fica de fora", file=sys.stderr)
+        except Exception as e:
+            print(f"gurim-desktop: {nome}: {e!r}", file=sys.stderr)
+    aceita(certo)
+
+
+main()

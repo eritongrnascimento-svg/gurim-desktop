@@ -1,0 +1,8 @@
+[Unit]
+Description=Pergunta o gerenciador de arquivos padrão na primeira entrada
+PartOf=graphical-session.target
+After=umbriel.service ilha.service
+
+[Service]
+ExecStart=/usr/lib/gurim-desktop/escolher-arquivos --primeira
+Slice=app.slice
