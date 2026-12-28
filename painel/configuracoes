@@ -4,7 +4,7 @@
 O que é do compositor, da energia e da luz noturna vai para ~/.config/gurim-desktop/painel.json; quem aplica, na hora e a cada
 entrada, são a "ponte" e o "aparelhos". Um valor recusado fica de fora sozinho. O resto usa os serviços do próprio sistema.
 """
-import glob, json, math, os, pwd, re, shutil, socket, subprocess, sys, threading, time
+import calendar, datetime, glob, json, math, os, pwd, re, shutil, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
 sys.path.insert(0, "/usr/lib/gurim")
 import gi
 gi.require_version("Gdk", "3.0")
@@ -14,11 +14,14 @@ import gurim_motor as M  # noqa: E402
 
 L = os.environ.get("GURIM_DESKTOP_LIB", "/usr/lib/gurim-desktop")
 sys.path.insert(0, L)
+import ilharc  # noqa: E402
 import visual as V  # noqa: E402
 DADOS = os.environ.get("GURIM_DESKTOP_DADOS", "/usr/share/gurim-desktop")
 CASA = os.path.expanduser("~")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(CASA, ".config")
 PAINEL = os.path.join(CONF, "gurim-desktop/painel.json")
+PONTOS = "/usr/libexec/gurim-update-snapshots"
+SITE, GITHUB = "https://gurimos.cloud", "https://github.com/eritongrnascimento-svg/gurim-os"
 CSS = """
 window.dc, .dc headerbar { background: @m_opaco; background-image: none; }
 .dc headerbar { border: none; border-bottom: 1px solid @m_linha; box-shadow: none; min-height: 44px; padding: 0 12px; }
@@ -50,6 +53,10 @@ window.dc, .dc headerbar { background: @m_opaco; background-image: none; }
 .dc .dc-seg button:first-child:not(.dc-pag):not(.dc-foto):not(.titlebutton):not(.dm-escolha) { border-radius: 4px 0 0 4px; }
 .dc .dc-seg button:last-child:not(.dc-pag):not(.dc-foto):not(.titlebutton):not(.dm-escolha) { border-radius: 0 4px 4px 0; border-right-width: 1px; }
 .dc .dc-seg button:checked:not(.dc-pag):not(.dc-foto):not(.titlebutton):not(.dm-escolha) { background-color: @m_card2; color: @m_texto; box-shadow: inset 0 -2px @m_destaque; }
+.dc-dia { min-width: 34px; min-height: 32px; color: @m_texto; font-size: 12px; }
+.dc-dia.dc-fora { color: @m_fraco; }
+.dc-dia.dc-hoje { background: @m_destaque; color: @m_sobre_destaque; border-radius: 4px; font-weight: 700; }
+.dc-grau { font-size: 34px; font-weight: 700; color: @m_texto; }
 progressbar trough, progressbar progress { min-height: 6px; border-radius: 3px; }
 progressbar progress { background: @m_destaque; background-image: none; border: none; }
 """
@@ -114,7 +121,7 @@ class Guardado:
             self.d = {}
         if not isinstance(self.d, dict):
             self.d = {}
-        for p in ("compositor", "energia", "tile", "luz"):
+        for p in ("compositor", "energia", "tile", "luz", "avisos", "visao", "mesa"):
             if not isinstance(self.d.get(p), dict):
                 self.d[p] = {}
 
@@ -144,6 +151,43 @@ def dbus(sistema, nome, caminho, iface, metodo, args=None, feito=None, prazo=150
         if feito:
             feito(v, e)
     con.call(nome, caminho, iface, metodo, args, None, Gio.DBusCallFlags.NONE, prazo, None, veio)
+
+
+def acompanhar(cmd, linha, fim, entrada=False):
+    """Um comando demorado: linha(texto) a cada linha que ele escreve e fim(código). Devolve o processo, ou None se não abriu."""
+    try:
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE if entrada else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                             env={**os.environ, "LC_ALL": "C.UTF-8"})
+    except OSError:
+        GLib.idle_add(lambda: fim(127) and False)
+        return None
+    def ir():
+        for x in p.stdout:
+            GLib.idle_add(lambda x=x.rstrip("\n"): linha(x) and False)
+        GLib.idle_add(lambda c=p.wait(): fim(c) and False)
+    threading.Thread(target=ir, daemon=True).start()
+    return p
+
+
+def pela_internet(url, feito):
+    """Um JSON por HTTPS; feito(dados ou None)."""
+    def ir():
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Gurim-Desktop"}), timeout=12) as r:  # noqa: S310  só endereços https fixos daqui
+                d = json.loads(r.read(1 << 20))
+        except (OSError, ValueError):
+            d = None
+        GLib.idle_add(lambda: feito(d) and False)
+    threading.Thread(target=ir, daemon=True).start()
+
+
+def tempo_de(codigo, dia=True):
+    """Código do Open-Meteo -> (ícone, nome)."""
+    for ate, icone, nome in ((0, "weather-clear", "Céu limpo"), (2, "weather-few-clouds", "Poucas nuvens"), (3, "weather-overcast", "Nublado"), (48, "weather-fog", "Neblina"), (57, "weather-showers-scattered", "Garoa"),
+                             (67, "weather-showers", "Chuva"), (77, "weather-snow", "Neve"), (82, "weather-showers", "Pancadas de chuva"), (86, "weather-snow", "Neve"), (99, "weather-storm", "Trovoada")):
+        if codigo <= ate:
+            return icone + ("-night" if not dia and codigo <= 2 else ""), nome
+    return "weather-none-available", ""
 
 
 def nome_do_pc():
@@ -323,6 +367,8 @@ class Painel(Gtk.ApplicationWindow):
         with open(os.path.join(DADOS, "ajustes.json"), encoding="utf-8") as f:
             self.paginas = {p["id"]: p for p in json.load(f)}
         self.g, self.atual, self.linhas, self.vez, self.volta = Guardado(), "", {}, 0, 0
+        self.novas = None  # as atualizações achadas: {"grupos": [(nome, [itens])], "total": n}
+        self.obra = None   # o que está sendo instalado ou trocado agora: {"qual", "texto", "parte"}
         fora = Gtk.Box()
         lat = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         lat.set_size_request(236, -1)
@@ -495,6 +541,13 @@ class Painel(Gtk.ApplicationWindow):
         self.linhas[ident] = self.linha(card, i["icone"], i["titulo"], i["sub"] if sub is None else sub, *fim)
         return self.linhas[ident]
 
+    @staticmethod
+    def sub(linha, texto):
+        """Troca a explicação de uma linha que já está na tela."""
+        t = next(w for w in linha.get_children() if isinstance(w, Gtk.Box) and w.get_orientation() == Gtk.Orientation.VERTICAL).get_children()
+        if len(t) > 1:
+            t[1].set_text(texto)
+
     def marca(self, ident, w):
         self.linhas[ident] = w
 
@@ -534,7 +587,7 @@ class Painel(Gtk.ApplicationWindow):
 
     def perguntar(self, titulo, texto, botao_ok, campos, feito):
         """campos = [(rótulo, segredo)]"""
-        d = Gtk.Dialog(title=titulo, transient_for=self, modal=True, resizable=False)
+        d = V.dialogo(Gtk.Dialog(title=titulo, transient_for=self, modal=True, resizable=False))
         d.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, botao_ok, Gtk.ResponseType.OK)
         d.set_default_response(Gtk.ResponseType.OK if campos else Gtk.ResponseType.CANCEL)
         c = d.get_content_area()
@@ -1016,7 +1069,7 @@ class Painel(Gtk.ApplicationWindow):
             self.linha(c, "", n, "", rotulo(legivel(t), "dc-valor"))
 
     def novo_atalho(self):
-        d = Gtk.Dialog(title="Novo atalho", transient_for=self, modal=True, resizable=False)
+        d = V.dialogo(Gtk.Dialog(title="Novo atalho", transient_for=self, modal=True, resizable=False))
         d.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Criar", Gtk.ResponseType.OK)
         c = d.get_content_area()
         c.set_property("margin", 20)
@@ -1265,7 +1318,7 @@ class Painel(Gtk.ApplicationWindow):
         self.liga(b, "gelatina", "animation.windows_drag.physics", True)
 
     def p_areas(self):
-        a, b = self.card(0, "Suas áreas", True), self.card(1, "Atalhos")
+        a, d, b, i = self.card(0, "Suas áreas", True), self.card(0, "Visão geral"), self.card(1, "Ícones na área de trabalho"), self.card(1, "Atalhos")
         for t in self.saidas()[:4]:
             k = f'output."{t["name"]}".'
             v = self.c_ler(k + "workspaces", "dynamic")
@@ -1273,19 +1326,97 @@ class Painel(Gtk.ApplicationWindow):
             self.marca("quantas", self.linha(a, "view-app-grid", "Quantas áreas", nome, escolha([("dynamic", "Conforme o uso")] + [(n, str(n)) for n in range(1, 11)], v if isinstance(v, (int, str)) else "dynamic", self.c_por(k + "workspaces"))))
             self.marca("volta", self.linha(a, "media-playlist-repeat", "Da última voltar à primeira", nome, chave(self.c_ler(k + "cyclic_workspaces", False), self.c_por(k + "cyclic_workspaces"))))
             self.marca("eixo", self.linha(a, "object-flip-horizontal", "Direção", nome, segmento([("horizontal", "Lado a lado"), ("vertical", "Uma sobre a outra")], self.c_ler(k + "workspace_axis", "vertical"), self.c_por(k + "workspace_axis"))))
-        self.linhas["a_atalhos"] = b
-        for n, t in (("Ir para a área 1, 2, 3 ou 4", "Mod+1 … 4"), ("Levar a janela para a área", "Mod+Shift+1 … 4"), ("Ver todas", "Mod+W")):
-            self.linha(b, "", n, "", rotulo(legivel(t), "dc-valor"))
+        self.aj(d, "v_botao", segmento([("", "Não"), ("ilha", "Na Ilha"), ("dock", "Na dock")], self.p_ler("visao", "botao", ""), self.c_por("botao", "visao")))
+        k = 'keybinds."Alt+Tab"'
+        v = self.c_ler(k, {})
+        self.aj(d, "v_alt", segmento([(False, "Troca a janela"), (True, "Visão geral")], isinstance(v, dict) and "overview" in str(v.get("action", "")),
+                                     lambda x: self.g.por("compositor", k, {"action": "overview-toggle spread", "repeat": False} if x else None)))
+        for q in ("pessoal", "computador", "lixeira", "volumes"):
+            self.aj(b, "ic_" + q, chave(self.p_ler("mesa", q, False), self.c_por(q, "mesa")))
+        self.linhas["a_atalhos"] = i
+        for n, t in (("Ir para a área 1, 2, 3 ou 4", "Mod+1 … 4"), ("Levar a janela para a área", "Mod+Shift+1 … 4"), ("Ver todas as janelas", "Mod+W"), ("Ver as áreas", "Mod+Tab")):
+            self.linha(i, "", n, "", rotulo(legivel(t), "dc-valor"))
 
     # ---- Sistema ----
     def p_avisos(self):
-        a, b = self.card(0, "Teste", True), self.card(1, "Ilha")
+        a, d, b, c = self.card(0, "Não perturbe", True), self.card(0, "Teste"), self.card(1, "Podem avisar mesmo assim"), self.card(1, "Ilha")
+        por = lambda k: self.c_por(k, "avisos")  # noqa: E731
+        nome = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+        s = chave(self.p_ler("avisos", "ligado", False), por("ligado"))
+        r = self.aj(a, "np_ligado", s)
+        def agora(v, _e):
+            if v and v[0] and not s.get_active():
+                self.sub(r, "Ligado pela Ilha ou por outro app" if not self.g.d["avisos"].get("agenda") else "Em silêncio agora")
+        dbus(False, *nome, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (nome[0], "Inhibited")), self.se_vivo(agora))
+        def por_um_tempo(x):
+            t = time.localtime()
+            amanha = time.mktime((t.tm_year, t.tm_mon, t.tm_mday + 1, 7, 0, 0, 0, 0, -1))
+            self.g.por("avisos", "calado_ate", int(time.time() + x * 60) if x > 0 else int(amanha) if x else None)
+            self.refazer()
+            self.dizer("Em silêncio até " + time.strftime("%H:%M", time.localtime(self.g.d["avisos"]["calado_ate"])) + "." if x else "Silêncio encerrado.")
+        fica = self.p_ler("avisos", "calado_ate", 0)
+        fica = fica if isinstance(fica, int) and fica > time.time() else 0
+        self.aj(a, "np_tempo", *([botao("Encerrar", lambda: por_um_tempo(0))] if fica else [botao(n, lambda x=x: por_um_tempo(x)) for n, x in (("30 min", 30), ("1 h", 60), ("Até amanhã", -1))]),
+                sub="Até " + time.strftime("%H:%M", time.localtime(fica)) if fica else None)
+        horas = [(f"{h:02d}:{m:02d}", f"{h:02d}:{m:02d}") for h in range(24) for m in (0, 30)]
+        de, ate = self.p_ler("avisos", "de", "22:00"), self.p_ler("avisos", "ate", "07:00")
+        def agenda(v):
+            for k, x in (("de", de), ("ate", ate)):
+                if k not in self.g.d["avisos"]:
+                    self.g.por("avisos", k, x)
+            self.g.por("avisos", "agenda", v)
+        self.aj(a, "np_agenda", chave(self.p_ler("avisos", "agenda", False), agenda))
+        self.aj(a, "np_de", escolha(horas, de, por("de")))
+        self.aj(a, "np_ate", escolha(horas, ate, por("ate")))
+        self.aj(a, "np_alarme", chave(ilharc.ler("islandDndSilent", "0") != "0", lambda v: self.da_ilha("islandDndSilent", int(v))))
         def manda():
-            dbus(False, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
-                 GLib.Variant("(susssasa{sv}i)", ("Configurações do Gurim", 0, "preferences-system-notifications", "Aviso de teste", "É assim que os avisos aparecem.", [], {}, -1)),
+            dbus(False, *nome, nome[0], "Notify", GLib.Variant("(susssasa{sv}i)", ("Configurações do Gurim", 0, "preferences-system-notifications", "Aviso de teste", "É assim que os avisos aparecem.", [], {}, -1)),
                  self.se_vivo(lambda r, e: self.dizer("Não deu: " + e if e else "Aviso mandado.")))
-        self.aj(a, "teste", botao("Mandar", manda, True))
-        self.aj(b, "ilha", botao("Abrir", lambda: abrir("ilha", "--configuracoes")))
+        self.aj(d, "teste", botao("Mandar", manda))
+        self.linhas["np_apps"] = b
+        lista = [x for x in self.p_ler("avisos", "apps", []) if isinstance(x, str)]
+        def grava(v):
+            self.g.por("avisos", "apps", v or None)
+            self.refazer()
+        por_pagina = 6
+        paginas = max(1, math.ceil(len(lista) / por_pagina))
+        self.pag_livres = max(0, min(getattr(self, "pag_livres", 0), paginas - 1))
+        for i in lista[self.pag_livres * por_pagina:(self.pag_livres + 1) * por_pagina]:
+            try:
+                x = Gio.DesktopAppInfo.new(i)
+            except TypeError:
+                x = None
+            r = self.linha(b, "", x.get_display_name() if x else i.removesuffix(".desktop"), "" if x else "Não está instalado", botao("Tirar", lambda i=i: grava([y for y in lista if y != i])))
+            f = Gtk.Image(pixel_size=24)
+            f.set_from_gicon(x.get_icon() if x and x.get_icon() else Gio.ThemedIcon.new("application-x-executable"), Gtk.IconSize.LARGE_TOOLBAR)
+            f.set_pixel_size(24)
+            r.pack_start(f, False, False, 0)
+            r.reorder_child(f, 0)
+        def anda(n):
+            self.pag_livres += n
+            self.refazer()
+        fim = [botao("Anterior", lambda: anda(-1)), rotulo(f"{self.pag_livres + 1} de {paginas}", "dc-valor"), botao("Próxima", lambda: anda(1))] if paginas > 1 else []
+        self.linha(b, "list-add", "Liberar um app", "" if lista else "Os outros ficam em silêncio", *fim, botao("Escolher", lambda: self.escolher_app("Pode avisar mesmo assim", lambda x: x.get_id() in lista or grava([*lista, x.get_id()]))))
+        self.aj(c, "av_conteudo", chave(ilharc.ler("notificationContent", "1") != "0", lambda v: self.da_ilha("notificationContent", int(v))))
+        self.aj(c, "ilha", botao("Abrir", lambda: abrir("ilha", "--configuracoes")))
+
+    def da_ilha(self, k, v):
+        try:
+            ilharc.por(k, v)
+        except OSError as e:
+            self.dizer(f"Não deu: {e.strerror}")
+
+    def escolher_app(self, titulo, feito, tipo="text/plain"):
+        d = Gtk.AppChooserDialog.new_for_content_type(self, Gtk.DialogFlags.MODAL, tipo)
+        d.get_widget().set_show_all(True)
+        d.set_heading(titulo)
+        def foi(j, r):
+            x = j.get_app_info() if r == Gtk.ResponseType.OK else None
+            j.destroy()
+            if x and x.get_id():
+                feito(x)
+        d.connect("response", foi)
+        d.show()
 
     TEMPOS = [(0, "Nunca"), (60, "1 minuto"), (120, "2 minutos"), (300, "5 minutos"), (600, "10 minutos"), (900, "15 minutos"), (1800, "30 minutos"), (3600, "1 hora"), (7200, "2 horas")]
 
@@ -1294,7 +1425,10 @@ class Painel(Gtk.ApplicationWindow):
         return escolha(sorted(self.TEMPOS + extra, key=lambda x: x[0]), atual, f)
 
     def p_energia(self):
-        a, b, c = self.card(0, "Perfil", True), self.card(0, "Bateria"), self.card(1, "Quando você para de usar")
+        a, b, g, c = self.card(0, "Perfil", True), self.card(0, "Bateria"), self.card(0, "Consumo agora"), self.card(1, "Quando você para de usar")
+        self.consumo(g)
+        if shutil.which("gurim-jogos"):
+            self.jogos(self.card(1, "Jogos"))
         nomes = {"power-saver": "Economia", "balanced": "Equilibrado", "performance": "Desempenho"}
         def perfis(cod, s, _e):
             v = re.findall(r"^[* ] ([\w-]+):$", s, re.M)
@@ -1321,12 +1455,94 @@ class Painel(Gtk.ApplicationWindow):
                 continue
             self.aj(c, i, self.tempo(self.p_ler("energia", k, hoje.get(k, 600)), self.c_por(k, "energia")))
 
+    def consumo(self, card):
+        """Watts e graus do que o aparelho informa. O processador não entra em watts: o Linux só mostra isso ao administrador."""
+        self.linhas["consumo"] = card
+        quadro = {}
+        def poe(chave_, icone, nome, sub, valor):
+            if chave_ not in quadro:
+                quadro[chave_] = rotulo("", "dc-valor", xalign=1)
+                self.linha(card, icone, nome, sub, quadro[chave_])
+            quadro[chave_].set_text(valor)
+        def sensores():
+            n = 0
+            for h in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+                nome = self.texto_de(h + "/name", "").strip()
+                grau = self.texto_de(h + "/temp1_input", "").strip()
+                watt = (self.texto_de(h + "/power1_average", "") or self.texto_de(h + "/power1_input", "")).strip()
+                if nome in ("coretemp", "k10temp", "zenpower", "cpu_thermal") and grau.lstrip("-").isdigit():
+                    poe("cpu", "applications-engineering", "Processador", "Temperatura", f"{int(grau) / 1000:.0f} °C")
+                    n += 1
+                elif nome in ("amdgpu", "xe", "i915", "nouveau") and (watt.isdigit() or grau.isdigit()):
+                    poe(h, "video-display", "Placa de vídeo", {"amdgpu": "AMD", "nouveau": "NVIDIA"}.get(nome, "Intel"), " · ".join(x for x in (f"{int(watt) / 1e6:.0f} W" if watt.isdigit() else "", f"{int(grau) / 1000:.0f} °C" if grau.isdigit() else "") if x))
+                    n += 1
+            for p in glob.glob("/sys/class/power_supply/*"):
+                if self.texto_de(p + "/type", "").strip() != "Battery" or self.texto_de(p + "/scope", "").strip() == "Device" or self.texto_de(p + "/status", "").strip() != "Discharging":
+                    continue
+                w = self.texto_de(p + "/power_now", "").strip()
+                v, i = self.texto_de(p + "/voltage_now", "").strip(), self.texto_de(p + "/current_now", "").strip()
+                total = int(w) / 1e6 if w.isdigit() else int(v) * abs(int(i)) / 1e12 if v.isdigit() and i.lstrip("-").isdigit() else 0
+                if total:
+                    poe(p, "battery", "Computador inteiro", "Pela bateria", f"{total:.1f} W".replace(".", ","))
+                    n += 1
+            return n
+        def nvidia(cod, s, _e):
+            for k, l in enumerate(s.splitlines() if cod == 0 else []):
+                v = [x.strip() for x in l.split(",")]
+                if len(v) == 4:
+                    w = [f"{float(x):.0f}" if re.fullmatch(r"[\d.]+", x) else "" for x in v[1:]]
+                    poe(f"nv{k}", "video-display", "Placa de vídeo", v[0], " · ".join(x for x in ((f"{w[0]} de {w[1]} W" if w[1] else f"{w[0]} W") if w[0] else "", f"{w[2]} °C" if w[2] else "") if x) or "—")
+            ocupado.clear()
+            if not quadro:
+                self.linha(card, "utilities-system-monitor", "Este PC não informa consumo nem temperatura")
+        ocupado = []
+        def mede():
+            sensores()
+            if not ocupado:
+                ocupado.append(1)
+                rodar(["nvidia-smi", "--query-gpu=name,power.draw,power.limit,temperature.gpu", "--format=csv,noheader,nounits"] if os.path.exists("/dev/nvidiactl") else ["false"], self.se_vivo(nvidia), prazo=8)
+            return True
+        mede()
+        tique = GLib.timeout_add_seconds(3, mede)
+        card.connect("destroy", lambda _w: GLib.source_remove(tique))
+
+    def jogos(self, card):
+        """Os ajustes do Gurim Jogos, no arquivo que ele e o serviço dele já leem."""
+        arq = os.path.join(CONF, "gurim/jogos.json")
+        d = ler_json(arq)
+        def grava(**m):
+            novo = {**ler_json(arq), **m}
+            try:
+                gravar_json(arq, novo)
+            except OSError as e:
+                self.dizer(f"Não deu: {e.strerror}")
+        ligado = d.get("ativo", True) and d.get("perfil_gaming", False) and d.get("gaming_automatico", False)
+        e = ler_json("/run/gurim-nucleos/estado.json")
+        jogando = ", ".join(str(x) for x in e.get("jogos") or []) if e.get("jogando") else ""
+        self.aj(card, "jogo_auto", chave(ligado, lambda v: grava(perfil_gaming=True, gaming_automatico=v, **({"ativo": True} if v else {}))), sub="Jogando: " + jogando if jogando else None)
+        self.aj(card, "jogo_energia", chave(d.get("gaming_energia", True), lambda v: grava(gaming_energia=v)))
+        mango = os.path.join(CONF, "environment.d/60-gurim-mangohud.conf")
+        if shutil.which("mangohud"):
+            def fps(v):
+                try:
+                    if v:
+                        os.makedirs(os.path.dirname(mango), exist_ok=True)
+                        with open(mango, "w", encoding="utf-8") as f:
+                            f.write("# Gurim Jogos: MangoHud em todos os jogos Vulkan/OpenGL\nMANGOHUD=1\n")
+                    elif os.path.exists(mango):
+                        os.remove(mango)
+                except OSError as x:
+                    self.dizer(f"Não deu: {x.strerror}")
+            self.aj(card, "jogo_fps", chave(os.path.exists(mango), fps))
+        self.aj(card, "jogo_mais", botao("Abrir", lambda: abrir("gurim-jogos")))
+
     PADROES = [("web-browser", "Internet", ["x-scheme-handler/http", "x-scheme-handler/https", "text/html"]), ("mail-unread", "E-mail", ["x-scheme-handler/mailto"]), ("folder", "Arquivos", ["inode/directory"]),
                ("image-x-generic", "Fotos", ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"]), ("audio-x-generic", "Música", ["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-wav", "audio/mp4"]),
                ("video-x-generic", "Vídeo", ["video/mp4", "video/x-matroska", "video/webm", "video/quicktime"]), ("x-office-document", "PDF", ["application/pdf"]), ("text-x-generic", "Texto", ["text/plain"])]
 
     def p_apps(self):
-        a, b, c = self.card(0, "Abrir sempre com", True), self.card(1, "Abrir ao entrar"), self.card(1, "Instalar")
+        a, e, b, c = self.card(0, "Abrir sempre com", True), self.card(0, "Por tipo de arquivo"), self.card(1, "Abrir ao entrar"), self.card(1, "Instalar")
+        self.por_tipo(e)
         self.linhas["padrao"], self.linhas["iniciar"] = a, b
         for ic, nome, tipos in self.PADROES:
             apps = {x.get_id(): x for x in Gio.AppInfo.get_all_for_type(tipos[0]) if x.get_id()}
@@ -1376,22 +1592,134 @@ class Painel(Gtk.ApplicationWindow):
                 r.pack_start(i, False, False, 0)
                 r.reorder_child(i, 0)
         def novo():
-            d = Gtk.AppChooserDialog.new_for_content_type(self, Gtk.DialogFlags.MODAL, "text/plain")
-            d.get_widget().set_show_all(True)
-            d.set_heading("Abrir ao entrar")
-            def foi(j, r):
-                x = j.get_app_info() if r == Gtk.ResponseType.OK else None
-                j.destroy()
-                if x and getattr(x, "get_filename", None) and x.get_filename():
+            def foi(x):
+                if getattr(x, "get_filename", None) and x.get_filename():
                     liga(os.path.basename(x.get_filename()), x.get_filename(), True)
                     self.refazer()
-            d.connect("response", foi)
-            d.show()
+            self.escolher_app("Abrir ao entrar", foi)
         self.linha(b, "list-add", "Outro app", "", botao("Adicionar", novo))
         self.aj(c, "loja", botao("Abrir", lambda: abrir("gurim-store") or abrir("gtk-launch", "gurim-store")))
 
+    EXTENSOES = ("jpg", "png", "webp", "gif", "svg", "psd", "heic", "pdf", "epub", "docx", "xlsx", "pptx", "odt", "txt", "md", "csv", "html", "json", "py", "mp3", "flac", "ogg", "wav", "mp4", "mkv", "webm", "avi", "zip", "rar", "7z", "tar.gz", "iso", "torrent", "deb", "appimage", "exe", "ttf", "stl")
+
+    def por_tipo(self, card):
+        """Qualquer extensão, inclusive uma digitada: o sistema diz que tipo ela é e quais apps a abrem."""
+        self.linhas["tipo"] = card
+        ext = getattr(self, "extensao", "jpg")
+        tipo = Gio.content_type_guess("x." + ext, None)[0]
+        sabe = tipo and tipo != "application/octet-stream"
+        def muda(x):
+            x = x.strip().lstrip("*.").lower()
+            if not re.fullmatch(r"[\w+-]+(\.[\w+-]+)?", x):
+                return self.dizer("Escreva só a extensão, como psd.")
+            self.extensao = x
+            return self.refazer()
+        campo = Gtk.Entry(placeholder_text="Outra", width_chars=7, valign=Gtk.Align.CENTER, max_length=24)
+        campo.connect("activate", lambda c: muda(c.get_text()))
+        self.linha(card, "text-x-generic", "Arquivos ." + ext, Gio.content_type_get_description(tipo) if sabe else "O sistema não conhece este tipo", campo, escolha([(x, "." + x) for x in self.EXTENSOES] + ([] if ext in self.EXTENSOES else [(ext, "." + ext)]), ext, muda, 8))
+        if not sabe:
+            return
+        usa = Gio.AppInfo.get_default_for_type(tipo, False)
+        apps = {x.get_id(): x for x in Gio.AppInfo.get_all_for_type(tipo) if x.get_id()}
+        if usa and usa.get_id():
+            apps.setdefault(usa.get_id(), usa)
+        def troca(x):
+            try:
+                x.set_as_default_for_type(tipo)
+            except GLib.Error as e:
+                return self.dizer(f"Não deu: {e.message}")
+            self.refazer()
+            return self.dizer(f"Arquivos .{ext} agora abrem com {x.get_display_name()}.")
+        def pegou(i):
+            if i:
+                return troca(apps[i])
+            self.refazer()
+            return self.escolher_app(f"Abrir arquivos .{ext} com", troca, tipo)
+        self.linha(card, "starred", "Abrir com", "", escolha([(i, x.get_display_name()) for i, x in apps.items()] + [("", "Outro app…")], usa.get_id() if usa else None, pegou, 20))
+
+    # ---- calendário e clima ----
+    def calendario(self, card):
+        self.linhas["calendario"] = card
+        hoje = datetime.date.today()
+        ano, mes = getattr(self, "mes_visto", None) or (hoje.year, hoje.month)
+        def anda(n):
+            m = ano * 12 + mes - 1 + n
+            self.mes_visto = None if n == 0 else (m // 12, m % 12 + 1)
+            for w in card.get_children()[1:]:
+                w.destroy()
+            self.calendario(card)
+        nomes = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+        r = Gtk.Box(spacing=8)
+        r.pack_start(rotulo(f"{nomes[mes - 1]} de {ano}".capitalize(), "dc-t"), True, True, 0)
+        for x, n in (("‹", -1), ("Hoje", 0), ("›", 1)):
+            r.add(botao(x, lambda n=n: anda(n)))
+        if shutil.which("gurim-agenda"):
+            r.add(botao("Agenda", lambda: abrir("gurim-agenda")))
+        card.add(r)
+        g = Gtk.Grid(column_homogeneous=True, row_spacing=2, margin_top=8)
+        for n, d in enumerate("DSTQQSS"):
+            g.attach(rotulo(d, "dc-dia dc-fora", xalign=.5), n, 0, 1, 1)
+        for l, semana in enumerate(calendar.Calendar(6).monthdatescalendar(ano, mes)):
+            for c, d in enumerate(semana):
+                g.attach(rotulo(str(d.day), "dc-dia" + (" dc-hoje" if d == hoje else " dc-fora" if d.month != mes else ""), xalign=.5, halign=Gtk.Align.CENTER), c, l + 1, 1, 1)
+        card.add(g)
+        card.show_all()
+
+    def clima(self, card):
+        """A cidade é a mesma da Ilha, e a previsão vem do mesmo serviço (Open-Meteo). Sem cidade escolhida, nada é pedido à internet."""
+        self.linhas["clima"] = card
+        p = ilharc.ler("weatherPlace").split("\t")
+        def cidade():
+            def achar(nome):
+                if not nome.strip():
+                    return
+                self.dizer("Procurando a cidade…")
+                def veio(d):
+                    x = ((d or {}).get("results") or [None])[0]
+                    if not x:
+                        return self.dizer("Sem internet agora." if d is None else "Não achei essa cidade.")
+                    estado = x.get("admin1") or ""
+                    self.da_ilha("weatherPlace", f"{x['name']}{', ' + estado if estado and estado != x['name'] else ''}\t{x['latitude']}\t{x['longitude']}")
+                    return self.refazer()
+                pela_internet("https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode({"count": 1, "format": "json", "language": "pt", "name": nome.strip()[:80]}), self.se_vivo(veio))
+            self.perguntar("Cidade do clima", "Vale também para a Ilha. A busca e a previsão usam o serviço Open-Meteo, sem conta.", "Usar", [("Cidade", False)], achar)
+        try:
+            nome, lat, lon = p[0], float(p[1]), float(p[2])
+        except (IndexError, ValueError):
+            self.linha(card, "weather-few-clouds", "Escolha a sua cidade", "Para ver o tempo aqui e na Ilha", botao("Escolher", cidade, True))
+            return
+        r = self.linha(card, "mark-location", nome, "Buscando…", botao("Trocar", cidade))
+        def veio(d):
+            try:
+                a, dias = d["current"], d["daily"]
+                icone, texto = tempo_de(a["weather_code"], a["is_day"])
+                t = Gtk.Box(spacing=16, margin_top=8)
+                t.add(Gtk.Image(icon_name=icone, pixel_size=52))
+                t.add(rotulo(f"{a['temperature_2m']:.0f}°", "dc-grau"))
+                x = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=2)
+                x.add(rotulo(f"Sensação de {a['apparent_temperature']:.0f}°", "dc-t"))
+                x.add(rotulo(f"Umidade {a['relative_humidity_2m']:.0f} % · Vento {a['wind_speed_10m']:.0f} km/h", "dc-sub"))
+                t.add(x)
+                linhas = []
+                for n in range(1, len(dias["time"])):
+                    i, tt = tempo_de(dias["weather_code"][n])
+                    dia = "Amanhã" if n == 1 else ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")[datetime.date.fromisoformat(dias["time"][n]).weekday()]
+                    chuva = dias["precipitation_probability_max"][n]
+                    linhas.append((i, dia, tt + (f" · chuva {chuva} %" if chuva else ""), f"{dias['temperature_2m_min'][n]:.0f}° / {dias['temperature_2m_max'][n]:.0f}°"))
+            except (TypeError, KeyError, IndexError, ValueError):
+                return self.sub(r, "Sem previsão agora: confira a internet")
+            self.sub(r, texto)
+            card.add(t)
+            for i, dia, tt, v in linhas:
+                self.linha(card, i, dia, tt, rotulo(v, "dc-valor"))
+            return card.show_all()
+        pela_internet("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({"latitude": lat, "longitude": lon, "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day",
+                      "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max", "timezone": "auto", "forecast_days": 6}), self.se_vivo(veio))
+
     def p_idioma(self):
-        a, b = self.card(0, "Data e hora", True), self.card(1, "Idioma")
+        a, d, b, e = self.card(0, "Data e hora", True), self.card(0, "Calendário"), self.card(1, "Idioma"), self.card(1, "Clima")
+        self.calendario(d)
+        self.clima(e)
         h = rotulo("", "dc-h1")
         self.aj(a, "relogio", h, sub=GLib.DateTime.new_now_local().format("%A, %-d de %B de %Y"))
         def bate():
@@ -1412,6 +1740,7 @@ class Painel(Gtk.ApplicationWindow):
             tem = [x for x in s.split() if x.lower().endswith(("utf8", "utf-8")) and not x.startswith("C.")]
             tem = {x.split(".")[0] + ".UTF-8" for x in tem}
             usa = os.environ.get("LANG", "")
+            tem |= {usa} if re.fullmatch(r"\w+\.UTF-8", usa) else set()
             self.aj(b, "lingua", escolha([(x, nomes.get(x.split(".")[0], x)) for x in sorted(tem)], usa, lambda x: self.comando(["localectl", "set-locale", "LANG=" + x], "Vale na próxima entrada.", False)))
         rodar(["locale", "-a"], self.se_vivo(linguas))
 
@@ -1496,7 +1825,7 @@ class Painel(Gtk.ApplicationWindow):
         topo = Gtk.Box(spacing=16, margin_bottom=6)
         topo.add(Gtk.Image(icon_name="gurim-logo", pixel_size=64))
         t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
-        t.add(rotulo(so.get("PRETTY_NAME", "Gurim OS"), "dc-nome"))
+        t.add(rotulo(so.get("PRETTY_NAME", "Gurim OS"), "dc-nome", ellipsize=Pango.EllipsizeMode.END))
         t.add(rotulo("Gurim Desktop Environment (GDE) " + self.versao(), "dc-sub"))
         topo.add(t)
         a.add(topo)
@@ -1516,7 +1845,7 @@ class Painel(Gtk.ApplicationWindow):
         barras = {}
         for t in ("Processador", "Memória", "Disco"):
             p, n = Gtk.ProgressBar(valign=Gtk.Align.CENTER), rotulo("", "dc-valor", width_chars=5, xalign=1)
-            p.set_size_request(270, -1)
+            p.set_size_request(200, -1)
             self.linha(d, "", t, "", p, n)
             barras[t] = p, n
         antes = [None]
@@ -1551,8 +1880,15 @@ class Painel(Gtk.ApplicationWindow):
             if shutil.which("software-properties-gtk"):
                 self.aj(b, "outro_driver", botao("Ver", lambda: abrir("software-properties-gtk", "--open-tab=4")))
         rodar(["lspci", "-vmmk"], self.se_vivo(placa))
-        self.aj(c, "atualizar", botao("Verificar", lambda: abrir("gurim-update")))
-        self.aj(c, "ponto", botao("Ver pontos", lambda: abrir("gurim-recovery")))
+        if shutil.which("gurim-update"):
+            self.atualizacoes(c)
+            if os.access(PONTOS, os.X_OK):
+                n = self.pontos()
+                self.aj(c, "ponto", botao("Ver pontos", self.ver_pontos), sub=f"{len(n)} guardado{'s' if len(n) != 1 else ''}" if n else None)
+        else:
+            self.aj(c, "atualizar", sub="O Gurim Update não está instalado")
+        if shutil.which("gurim-recovery"):
+            self.aj(c, "recuperacao", botao("Abrir", lambda: abrir("gurim-recovery")))
         def relatorio():
             def veio(cod, s, _e):
                 if cod or not s.strip():
@@ -1570,7 +1906,195 @@ class Painel(Gtk.ApplicationWindow):
             rodar(["gurim-sobre", "--relatorio"], self.se_vivo(veio), prazo=90)
         if shutil.which("gurim-sobre"):
             self.aj(e, "relatorio", botao("Criar", relatorio))
-        self.aj(e, "licencas", botao("Ver", lambda: abrir("xdg-open", "/usr/share/doc/gurim-desktop/copyright")))
+        self.aj(e, "licencas", botao("Ver", self.sobre_o_gurim))
+        self.aj(e, "apoiar", botao("Apoiar", lambda: abrir("xdg-open", SITE + "/apoiar/"), True))
+
+    def caixa(self, titulo, largura=520):
+        """Uma janela por cima do painel: (janela, lugar do conteúdo, lugar dos botões)."""
+        d = V.dialogo(Gtk.Dialog(title=titulo, transient_for=self, modal=True, resizable=False))
+        c = d.get_content_area()
+        c.set_property("margin", 20)
+        c.set_spacing(10)
+        c.set_size_request(largura, -1)
+        meio, pe = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2), Gtk.Box(spacing=10, halign=Gtk.Align.END, margin_top=10)
+        c.add(meio)
+        c.add(pe)
+        return d, meio, pe
+
+    def sobre_o_gurim(self):
+        d, c, pe = self.caixa("Sobre o Gurim OS", 500)
+        t = Gtk.Box(spacing=16, margin_bottom=10)
+        t.add(Gtk.Image(icon_name="gurim-logo", pixel_size=64))
+        n = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        n.add(rotulo("Gurim OS", "dc-nome"))
+        n.add(rotulo("Gurim Desktop Environment (GDE) " + self.versao(), "dc-sub"))
+        t.add(n)
+        c.add(t)
+        for x in ("Um sistema brasileiro, livre e em português, feito sobre o Ubuntu. Vem pronto para o dia a dia, para criar e para jogar.",
+                  "O GDE junta a Gurim Shell, que é a Ilha, a dock e a grade de apps, a um compositor próprio baseado no Umbriel.",
+                  "O código do Gurim é aberto (GPL 3). O Umbriel e o wlroots seguem a licença MIT."):
+            c.add(rotulo(x, wrap=True, max_width_chars=58, margin_bottom=8))
+        for nome, f, forte in (("Licenças", lambda: abrir("xdg-open", "/usr/share/doc/gurim-desktop/copyright"), False), ("GitHub", lambda: abrir("xdg-open", GITHUB), False), ("Site oficial", lambda: abrir("xdg-open", SITE), True)):
+            pe.add(botao(nome, lambda f=f: (f(), d.destroy()), forte))
+        d.show_all()
+
+    # ---- atualizações, sem abrir o Gurim Update ----
+    def atualizacoes(self, card):
+        r = self.aj(card, "atualizar")
+        def fim(*w):
+            for x in getattr(self, "fim_atualizar", []):
+                x.destroy()
+            self.fim_atualizar = list(w)
+            for x in reversed(w):
+                r.pack_end(x, False, False, 0)
+                x.show()
+        def mostra():
+            if self.obra:
+                self.sub(r, self.obra["texto"])
+                return fim(rotulo(f"{self.obra['parte']} %" if self.obra["parte"] is not None else "…", "dc-valor", valign=Gtk.Align.CENTER))
+            if self.novas is None:
+                return fim(botao("Verificar", self.verificar))
+            n = self.novas["total"]
+            self.sub(r, "Tudo em dia" if not n else "1 atualização" if n == 1 else f"{n} atualizações")
+            return fim(botao("Ver e instalar", self.ver_novas, True) if n else botao("Verificar", self.verificar))
+        self.fim_atualizar = []
+        self.mostra_obra = self.se_vivo(mostra)
+        mostra()
+
+    def verificar(self):
+        self.obra = {"texto": "Procurando atualizações…", "parte": None}
+        self.mostra_obra()
+        def veio(cod, s, _e):
+            self.obra = None
+            grupos = [(m[1].strip(), int(m[2]), re.findall(r"^   (?!!)(\S.*?)  (.*) -> (.*)$", m[3], re.M))
+                      for m in re.finditer(r"^== (.+) \((\d+)\)\n((?:   .*\n?)*)", s, re.M)]
+            total = re.search(r"^(\d+) atualização", s, re.M)
+            erro = re.search(r"^apt: (.*)", s, re.M)
+            if cod or not total:
+                self.novas = None
+                self.mostra_obra()
+                return self.dizer("Não consegui verificar agora.")
+            self.novas = {"grupos": grupos, "total": int(total[1])}
+            self.mostra_obra()
+            return self.dizer("Parte das fontes não respondeu: " + erro[1][:90]) if erro else None
+        rodar(["gurim-update", "--listar", "--atualizar"], veio, prazo=300)
+
+    def ver_novas(self):
+        d, c, pe = self.caixa("Atualizações", 560)
+        c.add(rotulo("Nada é removido. O sistema pede a sua senha antes de começar.", "dc-sub", margin_bottom=8))
+        resto = 0
+        vagas = 9
+        for nome, n, itens in self.novas["grupos"]:
+            if not itens or vagas <= 0:
+                resto += n
+                continue
+            g = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            c.add(rotulo(nome.upper(), "dc-rot", margin_top=6))
+            for i, antes, nova in itens[:vagas]:
+                self.linha(g, "", i[:44], "", rotulo(f"{antes} → {nova}" if len(antes + nova) < 34 else nova[:34], "dc-valor"))
+            resto += n - len(itens[:vagas])
+            vagas -= len(itens)
+            c.add(g)
+        if resto > 0:
+            c.add(rotulo(f"e mais {resto}", "dc-sub", margin_top=8))
+        pe.add(botao("Abrir o Gurim Update", lambda: (d.destroy(), abrir("gurim-update"))))
+        pe.add(botao("Instalar tudo", lambda: (d.destroy(), self.instalar_novas()), True))
+        d.show_all()
+
+    def instalar_novas(self):
+        self.obra, erro = {"texto": "Conferindo o que vai mudar…", "parte": 0}, [""]
+        self.mostra_obra()
+        def linha(x):
+            m = re.match(r"gurim-progresso: (\d+) (.*)", x)
+            if m:
+                self.obra = {"texto": m[2][:80], "parte": int(m[1])}
+                self.mostra_obra()
+            elif x.startswith("gurim-erro: "):
+                erro[0] = x[12:]
+        def fim(cod):
+            self.obra, self.novas = None, {"grupos": [], "total": 0} if cod == 0 else self.novas
+            self.mostra_obra()
+            if cod == 3:
+                self.dizer("Esta precisa de uma escolha sua: abri o Gurim Update.")
+                abrir("gurim-update")
+            else:
+                self.dizer("Atualizações instaladas." if cod == 0 else "Nada mudou: a senha não foi confirmada." if "senha" in erro[0].lower() else "Não deu: " + (erro[0] or "veja o Gurim Update"))
+        acompanhar(["gurim-update", "--instalar-tudo"], linha, fim)
+
+    # ---- pontos de restauração ----
+    @staticmethod
+    def pontos():
+        v = ler_json("/run/gurim-snapshots.json").get("lista")
+        return [i for i in v if isinstance(i, dict) and re.fullmatch(r"[@\w.+~-]+", str(i.get("id", "")))] if isinstance(v, list) else []
+
+    def ver_pontos(self, pagina=0):
+        d, c, pe = self.caixa("Pontos de restauração", 640)
+        geral, itens, por = ler_json("/run/gurim-snapshots.json"), self.pontos(), 6
+        motivo = str(geral.get("motivo") or "")
+        paginas = max(1, math.ceil(len(itens) / por))
+        pagina = max(0, min(pagina, paginas - 1))
+        c.add(rotulo("Cada ponto guarda os programas e os ajustes do sistema. Seus arquivos pessoais não mudam." if not motivo else "Agora não dá para criar nem voltar: " + motivo + ".", "dc-sub", wrap=True, max_width_chars=78, margin_bottom=8))
+        lista = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        c.add(lista)
+        tipos = {"manual": "Criado por você", "automatico": "Automático", "copia": "Cópia do sistema"}
+        for i in itens[pagina * por:(pagina + 1) * por]:
+            quando = time.strftime("%d/%m/%Y %H:%M", time.localtime(i["criado"])) if isinstance(i.get("criado"), (int, float)) and i["criado"] else "Data desconhecida"
+            apaga, volta = botao("Apagar", lambda i=i, q=quando: (d.destroy(), self.apagar_ponto(i, q))), botao("Voltar", lambda i=i: (d.destroy(), self.voltar_ponto(i)), True)
+            apaga.set_sensitive(not motivo and not self.obra)
+            volta.set_sensitive(not motivo and not self.obra and bool(i.get("restaura")))
+            self.linha(lista, "document-open-recent", quando, f"{tipos.get(i.get('tipo'), '')} · Gurim OS {i.get('versao', '?')} · {i.get('descricao') or 'Sem descrição'}", apaga, volta)
+        if not itens:
+            self.linha(lista, "document-open-recent", "Nenhum ponto guardado ainda")
+        if paginas > 1:
+            for x, n in (("Anterior", -1), ("Próxima", 1)):
+                b = botao(x, lambda n=n: (d.destroy(), self.ver_pontos(pagina + n)))
+                b.set_sensitive(0 <= pagina + n < paginas)
+                pe.add(b)
+            pe.add(rotulo(f"{pagina + 1} de {paginas}", "dc-valor"))
+        novo = botao("Criar um ponto agora", lambda: (d.destroy(), self.no_sistema([PONTOS, "criar", "Criado nas Configurações"], "Criando o ponto…", "Ponto criado.")))
+        novo.set_sensitive(not motivo and not self.obra)
+        pe.add(novo)
+        d.show_all()
+
+    def apagar_ponto(self, i, quando):
+        self.perguntar("Apagar este ponto?", f"{quando}\n{i.get('descricao') or ''}\n\nNão dá para desfazer. O sistema em uso e os outros pontos continuam como estão.", "Apagar", [],
+                       lambda: self.no_sistema([PONTOS, "apagar", i["id"]], "Apagando…", "Ponto apagado."))
+
+    def voltar_ponto(self, i):
+        """Quem troca o sistema é o mesmo programa do Gurim Update. Ele confere tudo e pergunta antes de mudar qualquer coisa."""
+        self.no_sistema(["/usr/sbin/gurim-atualizar-sistema", "--restaurar", i["id"], "--interface"], "Conferindo o ponto…", "Pronto. Reinicie o computador para usar o sistema daquele dia.", True)
+
+    def no_sistema(self, cmd, texto, certo, conversa=False):
+        if self.obra:
+            return
+        self.obra, ultima, p = {"texto": texto, "parte": None}, [""], []
+        mostra = lambda: self.atual == "sobre" and self.mostra_obra()  # noqa: E731
+        mostra()
+        self.dizer(texto)
+        def responder(sim):
+            try:
+                p[0].stdin.write("SIM\n" if sim else "NAO\n")
+                p[0].stdin.flush()
+            except (OSError, ValueError):
+                pass
+        def linha(x):
+            x = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", x).strip()
+            if x.startswith("@@PERGUNTA "):
+                m = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION, text="Voltar a este ponto?", secondary_text=x[11:].replace("\\n", "\n"))
+                m.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Continuar", Gtk.ResponseType.OK)
+                m.set_default_response(Gtk.ResponseType.CANCEL)
+                m.connect("response", lambda j, r: (j.destroy(), responder(r == Gtk.ResponseType.OK)))
+                m.show()
+            elif x and not x.startswith("@@"):
+                ultima[0] = re.sub(r"^(gurim-snapshot: |==> |erro: )+", "", x)
+                self.obra["texto"] = ultima[0][:80]
+                mostra()
+        def fim(cod):
+            self.obra = None
+            if self.atual == "sobre":
+                self.refazer()
+            self.dizer(certo if cod == 0 else "Nada mudou: a senha não foi confirmada." if cod in (126, 127) else "Não concluído: " + (ultima[0] or "sem explicação")[:140])
+        p.append(acompanhar(["pkexec", *cmd], linha, fim, conversa))
 
     @staticmethod
     def versao():

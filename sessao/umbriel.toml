@@ -112,8 +112,8 @@ default_pinned = true
 "Mod+Right" = "window-set-region right"
 "Mod+Up" = { action = "window-toggle-maximize", repeat = false }
 "Mod+Down" = { action = "window-minimize", repeat = false }
-"Mod+W" = { action = "overview-toggle", repeat = false }
-"Mod+Tab" = { action = "overview-toggle spread", repeat = false }
+"Mod+W" = { action = "overview-toggle spread", repeat = false }
+"Mod+Tab" = { action = "overview-toggle", repeat = false }
 # Áreas de trabalho
 "Mod+1" = "workspace-switch --index 1"
 "Mod+Shift+1" = "window-move-to-workspace --index 1"

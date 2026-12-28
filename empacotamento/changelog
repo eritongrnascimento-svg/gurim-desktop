@@ -2,12 +2,27 @@ gurim-desktop (0.1.0~beta1) resolute; urgency=medium
 
   * Primeira beta pública.
   * Escolha do que o vidro mostra: o papel de parede ou as janelas de trás.
-  * O nome do ambiente aparece como Gurim Desktop Environment (GDE), sem citar o KDE.
-  * Os atalhos dos apps do Gurim funcionam: os do Gurim Captura, como Super + Print Screen, os Emojis, o Monitor e o Teclado.
-  * O Gurim Emojis insere no app que estava aberto, e o que estava copiado volta depois.
-  * Gravar e compartilhar a tela funcionam, com uma janela para escolher a tela ou a janela.
-  * Abrir e salvar arquivos usa a janela do Gurim Files quando ele é o gerenciador padrão.
-  * Gurim Monitor, Jogos, Smart, Leitor, Teclado e Informações do sistema conversam com a sessão.
+  * O nome do ambiente aparece como Gurim Desktop Environment (GDE), sem citar
+    o KDE.
+  * Os atalhos dos apps do Gurim funcionam: os do Gurim Captura, como Super +
+    Print Screen, os Emojis, o Monitor e o Teclado.
+  * O Gurim Emojis insere no app que estava aberto, e o que estava copiado
+    volta depois.
+  * Gravar e compartilhar a tela funcionam, com uma janela para escolher a tela
+    ou a janela.
+  * Abrir e salvar arquivos usa a janela do Gurim Files quando ele é o
+    gerenciador padrão.
+  * Gurim Monitor, Jogos, Smart, Leitor, Teclado e Informações do sistema
+    conversam com a sessão.
+  * Visão geral nova: áreas no topo, busca de janelas e apps, títulos abaixo.
+    Abre com Meta + W, por um botão na Ilha ou na dock e, se quiser, com
+    Alt + Tab.
+  * O menu da área de trabalho abre por cima das janelas.
+  * Ícones de pasta pessoal, computador, lixeira e discos na área de trabalho.
+  * Painel: atualizações e pontos de restauração sem abrir o Gurim Update,
+    calendário e clima, app por tipo de arquivo, consumo, modo jogo, partição
+    de emergência e um resumo do Gurim OS.
+  * Não perturbe por horário ou por um tempo, com apps que podem avisar.
   * Oferece os apps do Gurim na primeira entrada. Nenhum é obrigatório.
 
  -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 15:30:00 -0300
@@ -17,9 +32,12 @@ gurim-desktop (0.1.0~alfa5) resolute; urgency=medium
   * Corrige apps do GTK 4, como o Gurim Files, que fechavam sozinhos ao fechar
     qualquer janela deles: o compositor devolvia as imagens do ícone, o que o
     protocolo proíbe, e o GTK as liberava duas vezes.
-  * Painel: um só ajuste para Vidro, Translúcido e Opaco, que vale na Ilha, no painel e nos apps do Gurim. App com escolha própria fica como está.
-  * Painel: página Animações (cinco jeitos de minimizar, ritmo e duração) e página Sobre no desenho aprovado.
-  * Menus de contexto iguais em toda a sessão, na cor do tema. Listas longas rolam dentro da janela.
+  * Painel: um só ajuste para Vidro, Translúcido e Opaco, que vale na Ilha, no
+    painel e nos apps do Gurim. App com escolha própria fica como está.
+  * Painel: página Animações (cinco jeitos de minimizar, ritmo e duração) e
+    página Sobre no desenho aprovado.
+  * Menus de contexto iguais em toda a sessão, na cor do tema. Listas longas
+    rolam dentro da janela.
   * O app Layout voltou, sem mexer no Plasma.
   * A busca não mostra mais nada do Plasma.
   * Apps abrem mais rápido.
@@ -35,7 +53,8 @@ gurim-desktop (0.1.0~alfa4) resolute; urgency=medium
 
   * Área de trabalho própria: ícones, clique direito, atalhos de aplicativo,
     arquivo, pasta e site, arrastar e soltar, copiar e colar, renomear.
-  * Papel de parede próprio, sem o Plasma. O Gurim Files e o Gurim Fotos trocam.
+  * Papel de parede próprio, sem o Plasma. O Gurim Files e o Gurim Fotos
+    trocam.
   * Nenhum serviço do Plasma é iniciado nesta sessão.
   * Modo Tradicional: a janela maximizada encosta nas bordas. Modo Tile: vão
     e borda na cor de destaque do tema.

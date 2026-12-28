@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Overview
+Name[pt_BR]=Visão geral
+Comment=All windows and workspaces
+Comment[pt_BR]=Todas as janelas e áreas de trabalho
+Exec=/usr/lib/gurim-desktop/visao-geral
+Icon=gurim-visao-geral
+Terminal=false
+StartupNotify=false

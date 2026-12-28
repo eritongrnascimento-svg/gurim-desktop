@@ -9,5 +9,5 @@ Maintainer: Gurim OS <contato@gurimos.cloud>
 Homepage: https://github.com/eritongrnascimento-svg/gurim-desktop
 Description: Tela de entrada do Gurim OS (beta)
  Tema da tela de entrada com o visual do Gurim. Serve para o Plasma e para o
- Gurim Desktop. Instalar não troca a tela: quem troca é "sudo gurim-login ativar",
- e "sudo gurim-login voltar" desfaz.
+ Gurim Desktop. Instalar não troca a tela: quem troca é
+ "sudo gurim-login ativar", e "sudo gurim-login voltar" desfaz.

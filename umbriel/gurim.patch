@@ -1725,7 +1725,7 @@ index 93ac63c..9a401d7 100644
        m_clientPointerPress = ClientPointerPress{.button = button, .serial = serial, .x = m_cursor->x, .y = m_cursor->y};
      }
 diff --git a/src/input/keyboard.cpp b/src/input/keyboard.cpp
-index e7d6bf0..0fc20c3 100644
+index e7d6bf0..f93c6de 100644
 --- a/src/input/keyboard.cpp
 +++ b/src/input/keyboard.cpp
 @@ -15,6 +15,7 @@
@@ -1736,7 +1736,42 @@ index e7d6bf0..0fc20c3 100644
  #include "wlr.h"
  
  #include <algorithm>
-@@ -502,6 +503,12 @@ namespace umbriel {
+@@ -414,7 +415,21 @@ namespace umbriel {
+       );
+       handled = handled || confirmationConsumed;
+       std::optional<Keybind> matched;
+-      if (!confirmationConsumed) {
++      // Gurim: Alt+Tab opens the window view when the user chooses so; pressing it again walks the windows.
++      if (Overview* open = m_server->overview(); !handled
++          && !confirmationConsumed
++          && open != nullptr
++          && open->spread()
++          && open->interactive()
++          && (modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2 | WLR_MODIFIER_SHIFT)) == WLR_MODIFIER_ALT) {
++        for (int i = 0; i < nsyms && !handled; ++i) {
++          if (syms[i] == XKB_KEY_Tab || syms[i] == XKB_KEY_ISO_Left_Tab) {
++            const bool back = (modifiers & WLR_MODIFIER_SHIFT) != 0;
++            handled = open->handleFallbackKey(back ? XKB_KEY_ISO_Left_Tab : XKB_KEY_Tab);
++          }
++        }
++      }
++      if (!confirmationConsumed && !handled) {
+         // Snapshot before the press action can change focus, submap, or configuration.
+         for (int i = 0; i < nsyms; ++i) {
+           const Keybind* release = m_server->matchKeybind(syms[i], rawSym, modifiers, true);
+@@ -456,7 +471,10 @@ namespace umbriel {
+       // panel) holds the keyboard: its Escape/arrows belong to it, not to the filmstrip.
+       if (!handled && seat->keyboard_state.focused_surface == nullptr) {
+         Overview* overview = m_server->overview();
+-        const uint32_t plain = modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
++        uint32_t plain = modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
++        if (overview != nullptr && overview->spread()) {
++          plain &= ~(WLR_MODIFIER_SHIFT | WLR_MODIFIER_MOD5); // capital letters and AltGr in the search field
++        }
+         if (overview != nullptr && overview->interactive() && plain == 0) {
+           for (int i = 0; i < nsyms && !handled; ++i) {
+             handled = overview->handleFallbackKey(syms[i]);
+@@ -502,6 +520,12 @@ namespace umbriel {
          if (!overviewOwnsKeyboard) {
            wlr_seat_set_keyboard(seat, m_keyboard);
            wlr_seat_keyboard_notify_key(seat, event->time_msec, event->keycode, event->state);
@@ -1749,6 +1784,438 @@ index e7d6bf0..0fc20c3 100644
          }
        }
      }
+diff --git a/src/output/output.cpp b/src/output/output.cpp
+index d351590..e1c08a9 100644
+--- a/src/output/output.cpp
++++ b/src/output/output.cpp
+@@ -272,7 +272,10 @@ namespace umbriel {
+ 
+     for (uint32_t layer = 0; layer < kLayerCount; ++layer) {
+       m_layerTrees[layer] = wlr_scene_tree_create(m_server->sceneRoots().shellLayer(layer));
+-      m_layerPopupTrees[layer] = wlr_scene_tree_create(m_server->sceneRoots().shellLayer(layer));
++      // Gurim: o menu da área de trabalho e dos widgets abre por cima das janelas, e por baixo do painel.
++      m_layerPopupTrees[layer] = wlr_scene_tree_create(
++          m_server->sceneRoots().shellLayer(std::max<uint32_t>(layer, ZWLR_LAYER_SHELL_V1_LAYER_TOP))
++      );
+     }
+     m_backgroundUpdate.notify = onBackgroundUpdate;
+     if (!wlr_scene_node_add_update_listener(
+diff --git a/src/overview/overview.cpp b/src/overview/overview.cpp
+index 38a42c6..118e45e 100644
+--- a/src/overview/overview.cpp
++++ b/src/overview/overview.cpp
+@@ -574,6 +574,7 @@ namespace umbriel {
+       const bool fits =
+           contentW >= card.badgeWidth + 2 * kBadgeMargin && contentH + titleBarH >= card.badgeHeight + 2 * kBadgeMargin;
+       const bool badgeOn = !card.shortcut.empty()
++          && (!m_spread || card.spread.included)
+           && matched
+           && fits
+           && !m_closing
+@@ -733,6 +734,7 @@ namespace umbriel {
+       const float clear[4] = {};
+       controls.closeBackground = wlr_scene_rect_create(controls.tree, 1, 1, clear);
+       controls.captionBackground = wlr_scene_rect_create(controls.tree, 1, 1, clear);
++      controls.selection = wlr_scene_rect_create(controls.tree, 1, 1, clear);
+     }
+     wlr_scene_node_set_enabled(&controls.tree->node, true);
+     wlr_scene_node_raise_to_top(&controls.tree->node);
+@@ -741,6 +743,24 @@ namespace umbriel {
+     const double scale = std::max(1.0, std::ceil(static_cast<double>(cardOutput(card)->wlr()->scale)));
+     const auto& colors = config().colors;
+ 
++    if (controls.selection != nullptr) {
++      constexpr int ring = 3;
++      const bool selected = m_spread && card.view == m_spreadSelected;
++      wlr_scene_node_set_enabled(&controls.selection->node, selected);
++      if (selected) {
++        const std::array<float, 4> color = tint(colors.accentPrimary, alpha);
++        const int full = height + titleBarHeight;
++        wlr_scene_rect_set_color(controls.selection, color.data());
++        wlr_scene_node_set_position(&controls.selection->node, -ring, -titleBarHeight - ring);
++        wlr_scene_rect_set_size(controls.selection, width + 2 * ring, full + 2 * ring);
++        wlr_scene_rect_set_corner_radius(controls.selection, radius + ring);
++        wlr_scene_rect_set_clipped_region(
++            controls.selection,
++            clipped_region{.area = {ring, ring, width, full}, .corners = corner_radii_all(radius), .inside = false}
++        );
++      }
++    }
++
+     // Close button, in the top corner opposite the shortcut badge, sized, rounded, and colored like the title-bar
+     // close button. Like the badge it draws unzoomed.
+     const auto& style = config().appearance.titleBar;
+@@ -871,7 +891,8 @@ namespace umbriel {
+       return;
+     }
+     const int pillX = (width - pillW) / 2;
+-    const int pillY = height - pillH - kBadgeMargin;
++    // Gurim: in the spread the title sits below the window instead of covering it.
++    const int pillY = m_spread ? height + kBadgeMargin / 2 : height - pillH - kBadgeMargin;
+     if (controls.captionBackground != nullptr) {
+       wlr_scene_rect_set_size(controls.captionBackground, pillW, pillH);
+       wlr_scene_node_set_position(&controls.captionBackground->node, pillX, pillY);
+@@ -1088,6 +1109,7 @@ namespace umbriel {
+       return;
+     }
+     const SpreadStrip strip = spreadStripLayout(state, metrics);
++    layoutSpreadSearch(state, strip);
+     while (state.stripTiles.size() > strip.tiles.size()) {
+       StripTile& tile = state.stripTiles.back();
+       // The wallpaper copies go with the tree and drop out of their sources' mirrors.
+@@ -1198,7 +1220,13 @@ namespace umbriel {
+       const std::string& name = tile.workspace->name();
+       const std::string markup = std::format(
+           "<span foreground='{}'{}>{}</span>", rgbaHex(colors.textPrimary), active ? " weight='bold'" : "",
+-          escapeMarkup(name.empty() ? std::to_string(tile.workspace->index() + 1) : name)
++          index > 0 && index + 1 == state.stripTiles.size() && !tile.workspace->hasViews()
++              ? std::string("+ Nova área")
++              : escapeMarkup(
++                    name.find_first_not_of("0123456789") == std::string::npos
++                        ? std::format("Área {}", tile.workspace->index() + 1)
++                        : name
++                )
+       );
+       const int maxWidth = label.width;
+       if (markup != tile.labelMarkup || maxWidth != tile.labelMaxWidth || scale != tile.labelScale) {
+@@ -1241,6 +1269,76 @@ namespace umbriel {
+     }
+   }
+ 
++  void Overview::layoutSpreadSearch(OutputState& state, const SpreadStrip& strip) {
++    if (strip.tiles.empty() || state.output != m_spreadOutput) {
++      return;
++    }
++    const auto alpha = static_cast<float>(std::clamp(m_progress, 0.0, 1.0));
++    const double scale = std::max(1.0, std::ceil(static_cast<double>(state.output->wlr()->scale)));
++    const auto& colors = config().colors;
++    const auto width = static_cast<int>(std::min(kSpreadSearchWidth, strip.remaining.width - 32));
++    const auto height = static_cast<int>(kSpreadSearchHeight);
++    state.searchBox = {
++        static_cast<int>(std::lround(strip.remaining.x + (strip.remaining.width - width) / 2)),
++        static_cast<int>(std::lround(strip.remaining.y - kSpreadSearchBand + 4)), width, height
++    };
++    if (state.searchFill == nullptr) {
++      const float clear[4] = {};
++      state.searchFill = wlr_scene_rect_create(state.strip, 1, 1, clear);
++      if (state.searchFill == nullptr) {
++        return;
++      }
++    }
++    wlr_scene_node_set_position(&state.searchFill->node, state.searchBox.x, state.searchBox.y);
++    wlr_scene_rect_set_size(state.searchFill, width, height);
++    wlr_scene_rect_set_corner_radius(state.searchFill, std::min(12, height / 2));
++    std::array<float, 4> fill = colors.background;
++    fill[3] *= 0.86F;
++    fill = tint(fill, alpha);
++    wlr_scene_rect_set_color(state.searchFill, fill.data());
++    const bool nothing = !m_spreadQuery.empty() && m_spreadOrder.empty();
++    const std::string markup = m_spreadQuery.empty()
++        ? std::format("<span foreground='{}'>Digite para achar uma janela ou app</span>", rgbaHex(colors.textMuted))
++        : std::format(
++              "<span foreground='{}'>{}</span><span foreground='{}'>{}</span>", rgbaHex(colors.textPrimary),
++              escapeMarkup(m_spreadQuery), rgbaHex(colors.textMuted), nothing ? "   Enter abre o app" : ""
++          );
++    if (markup != state.searchMarkup || scale != state.searchScale) {
++      TextBufferResult rendered = renderTextBuffer({
++          .markup = markup,
++          .font = config().appearance.titleBar.font,
++          .maxWidth = width - 32,
++          .padding = 0,
++          .scale = scale,
++          .ellipsize = true,
++          .bgA = 0.0,
++      });
++      if (rendered.buffer != nullptr) {
++        if (state.searchText == nullptr) {
++          state.searchText = wlr_scene_buffer_create(state.strip, rendered.buffer);
++          if (state.searchText != nullptr) {
++            state.searchText->point_accepts_input = rejectInput;
++          }
++        } else {
++          wlr_scene_buffer_set_buffer(state.searchText, rendered.buffer);
++        }
++        wlr_buffer_drop(rendered.buffer);
++        if (state.searchText != nullptr) {
++          wlr_scene_buffer_set_dest_size(state.searchText, rendered.logicalWidth, rendered.logicalHeight);
++        }
++        state.searchMarkup = markup;
++        state.searchScale = scale;
++      }
++    }
++    if (state.searchText != nullptr) {
++      wlr_scene_node_set_position(
++          &state.searchText->node, state.searchBox.x + 16,
++          state.searchBox.y + (height - state.searchText->dst_height) / 2
++      );
++      wlr_scene_buffer_set_opacity(state.searchText, alpha);
++    }
++  }
++
+   void Overview::layoutCardMini(Card& card, const View* liveTarget) const {
+     if (card.miniTree == nullptr) {
+       return;
+@@ -1805,6 +1903,9 @@ namespace umbriel {
+     state.closeSnapshots.clear();
+     wlr_scene_node_destroy(&state.tree->node);
+     state.tree = nullptr;
++    state.searchFill = nullptr;
++    state.searchText = nullptr;
++    state.searchMarkup.clear();
+   }
+ 
+   void Overview::destroyCard(Card* card) {
+@@ -2653,6 +2754,7 @@ namespace umbriel {
+     m_spreadOutput = nullptr;
+     m_spreadSelected = nullptr;
+     m_spreadOrder.clear();
++    m_spreadQuery.clear();
+     m_spreadLayoutDirty = true;
+     m_spreadClosePressed = false;
+     m_spreadBackgroundPressed = false;
+diff --git a/src/overview/overview.h b/src/overview/overview.h
+index eeee0cc..46bde93 100644
+--- a/src/overview/overview.h
++++ b/src/overview/overview.h
+@@ -244,6 +244,7 @@ namespace umbriel {
+       wlr_box closeBox{};      // layout coordinates, for hit testing
+       bool closeShown = false; // the button takes presses, even while a hover-only glyph is hidden
+       wlr_scene_rect* captionBackground = nullptr;
++      wlr_scene_rect* selection = nullptr; // Gurim: ring around the spread's selected window
+       wlr_scene_buffer* caption = nullptr;
+       // What the caption was rendered from. Only a caption cut to its width depends on that width: one whose uncut
+       // width fits both the old and the new width renders the same.
+@@ -368,6 +369,12 @@ namespace umbriel {
+       wlr_scene_tree* strip = nullptr;
+       wlr_scene_tree* stripMinis = nullptr;
+       std::vector<StripTile> stripTiles;
++      // Gurim: the spread's search field, under `strip`.
++      wlr_scene_rect* searchFill = nullptr;
++      wlr_scene_buffer* searchText = nullptr;
++      std::string searchMarkup;
++      double searchScale = 0;
++      wlr_box searchBox{};
+     };
+ 
+     // Workspace preview placement for one output at the current progress. Previews
+@@ -498,6 +505,12 @@ namespace umbriel {
+     // The strip's tiles and the usable box left for the spread grid; the whole usable box without a strip.
+     SpreadStrip spreadStripLayout(const OutputState& state, const PreviewMetrics& metrics) const;
+     void layoutSpreadStrip(OutputState& state, const PreviewMetrics& metrics);
++    // Gurim: type to find a window; Enter without a match hands the text to the app search.
++    void layoutSpreadSearch(OutputState& state, const SpreadStrip& strip);
++    bool matchesSpreadQuery(const View& view) const;
++    bool editSpreadQuery(uint32_t keysym);
++    bool onSpreadSearch(double lx, double ly) const;
++    std::string m_spreadQuery;
+     // Places a card's miniature inside its workspace's tile, derived from where layoutCard put its surfaces.
+     void layoutCardMini(Card& card, const View* liveTarget) const;
+     Workspace* stripTileAt(double lx, double ly) const;
+diff --git a/src/overview/spread.cpp b/src/overview/spread.cpp
+index 25b220c..f786142 100644
+--- a/src/overview/spread.cpp
++++ b/src/overview/spread.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <glib.h>
+ #include <limits>
+ #include <linux/input-event-codes.h>
+ #include <xkbcommon/xkbcommon.h>
+@@ -115,22 +116,22 @@ namespace umbriel {
+     if (state.strip == nullptr || group == nullptr || metrics.outputBox.height <= 0) {
+       return {{}, spreadBox(metrics.usableBox)};
+     }
+-    return spreadStrip(
++    // Gurim: always a row on top, whatever the workspace axis, with the search field right below it.
++    SpreadStrip strip = spreadStrip(
+         spreadBox(metrics.usableBox), static_cast<double>(metrics.outputBox.width) / metrics.outputBox.height,
+-        group->workspaceCount(), metrics.axis == WorkspaceAxis::Horizontal
++        group->workspaceCount(), true
+     );
++    if (!strip.tiles.empty()) {
++      strip.remaining.y += kSpreadSearchBand;
++      strip.remaining.height -= kSpreadSearchBand + kSpreadTitleRoom;
++    }
++    return strip;
+   }
+ 
+   void Overview::layoutSpreadBackground(OutputState& state, const PreviewMetrics& metrics) const {
+-    const SpreadBox inset = spreadInsetBox(state, metrics, m_progress);
+-    const wlr_box full{
+-        static_cast<int>(std::lround(inset.x)), static_cast<int>(std::lround(inset.y)),
+-        static_cast<int>(std::lround(inset.width)), static_cast<int>(std::lround(inset.height))
+-    };
+-    // Cover the inset without stretching the wallpaper when panel reservations change its aspect ratio; the row clip
+-    // and corner box trim the excess.
+-    const double z = std::max(inset.width / metrics.outputBox.width, inset.height / metrics.outputBox.height);
+-    const int radius = workspaceBackgroundRadius();
++    // Gurim: the sharp wallpaper fades into the blurred one behind it; no inset panel around the windows.
++    const wlr_box& full = metrics.outputBox;
++    const auto sharp = static_cast<float>(std::clamp(1.0 - m_progress, 0.0, 1.0));
+     for (size_t index = 0; index < state.workspaceBackgrounds.size(); ++index) {
+       const WorkspaceBackground& background = state.workspaceBackgrounds[index];
+       if (index != state.activeWorkspaceIndex) {
+@@ -138,9 +139,18 @@ namespace umbriel {
+         continue;
+       }
+       layoutBackgroundRow(
+-          background, metrics, full, z, (full.width - metrics.outputBox.width * z) / 2,
+-          (full.height - metrics.outputBox.height * z) / 2, radius, true
++          background, metrics, full, 1.0, 0, 0, 0, true
+       );
++      if (background.shadow != nullptr) {
++        wlr_scene_node_set_enabled(&background.shadow->node, false);
++      }
++      if (background.fill != nullptr) {
++        wlr_scene_node_set_enabled(&background.fill->node, false);
++      }
++      wlr_scene_node_set_enabled(&background.content->node, sharp > 0.0F);
++      for (const auto& mirror : background.mirrors) {
++        wlr_scene_buffer_set_opacity(mirror->buffer, sharp);
++      }
+     }
+   }
+ 
+@@ -189,6 +199,10 @@ namespace umbriel {
+       for (const auto& card : state->cards) {
+         card->spread.included =
+             settings.allWorkspaces || card->view->pinned() || card->workspaceIndex == state->activeWorkspaceIndex;
++        // A search looks in every workspace.
++        if (!m_spreadQuery.empty()) {
++          card->spread.included = matchesSpreadQuery(*card->view);
++        }
+         if (!card->spread.included) {
+           continue;
+         }
+@@ -243,6 +257,9 @@ namespace umbriel {
+     if (m_spreadLayoutDirty) {
+       refreshSpreadLayout();
+     }
++    if (pressed && onSpreadSearch(lx, ly)) {
++      return true;
++    }
+     if (!pressed && m_spreadDragCard != nullptr) {
+       // A drag release never reaches the click path below, which would activate the card.
+       if (button == BTN_LEFT) {
+@@ -323,10 +340,86 @@ namespace umbriel {
+     applyProgress();
+   }
+ 
++  namespace {
++    // Lower case, without accents: "musica" finds "Música".
++    std::string searchKey(const char* text) {
++      gchar* valid = g_utf8_make_valid(text != nullptr ? text : "", -1);
++      gchar* split = g_utf8_normalize(valid, -1, G_NORMALIZE_ALL);
++      std::string plain;
++      for (const gchar* at = split; *at != '\0'; at = g_utf8_next_char(at)) {
++        const gunichar character = g_utf8_get_char(at);
++        if (g_unichar_type(character) != G_UNICODE_NON_SPACING_MARK) {
++          gchar out[7] = {};
++          g_unichar_to_utf8(g_unichar_tolower(character), out);
++          plain += out;
++        }
++      }
++      g_free(split);
++      g_free(valid);
++      return plain;
++    }
++  } // namespace
++
++  bool Overview::matchesSpreadQuery(const View& view) const {
++    const std::string wanted = searchKey(m_spreadQuery.c_str());
++    return searchKey(view.title()).contains(wanted) || searchKey(view.appId()).contains(wanted);
++  }
++
++  bool Overview::onSpreadSearch(double lx, double ly) const {
++    return std::ranges::any_of(m_outputs, [lx, ly](const auto& state) {
++      const wlr_box& box = state->searchBox;
++      return state->searchFill != nullptr
++          && lx >= box.x
++          && ly >= box.y
++          && lx < box.x + box.width
++          && ly < box.y + box.height;
++    });
++  }
++
++  bool Overview::editSpreadQuery(uint32_t keysym) {
++    if (m_spreadDragCard != nullptr) {
++      return false;
++    }
++    if (std::ranges::none_of(m_outputs, [](const auto& state) { return state->searchFill != nullptr; })) {
++      return false;
++    }
++    if (keysym == XKB_KEY_Escape && !m_spreadQuery.empty()) {
++      m_spreadQuery.clear();
++    } else if (keysym == XKB_KEY_BackSpace) {
++      if (m_spreadQuery.empty()) {
++        return true;
++      }
++      gchar* last = g_utf8_find_prev_char(m_spreadQuery.c_str(), m_spreadQuery.c_str() + m_spreadQuery.size());
++      m_spreadQuery.resize(last != nullptr ? static_cast<size_t>(last - m_spreadQuery.c_str()) : 0);
++    } else {
++      const uint32_t character = xkb_keysym_to_utf32(keysym);
++      constexpr size_t limit = 64;
++      if (character < 0x20 || character == 0x7F || (character == ' ' && m_spreadQuery.empty())) {
++        return false;
++      }
++      if (m_spreadQuery.size() < limit) {
++        gchar out[7] = {};
++        g_unichar_to_utf8(character, out);
++        m_spreadQuery += out;
++      }
++    }
++    // A press in flight may belong to a card the new text hides.
++    m_pressCard = nullptr;
++    m_spreadClosePressed = false;
++    m_spreadBackgroundPressed = false;
++    m_spreadSelected = m_spreadQuery.empty() ? m_spreadSelected : nullptr;
++    refreshSpreadLayout();
++    applyProgress();
++    return true;
++  }
++
+   bool Overview::handleSpreadKey(uint32_t keysym) {
+     if (m_spreadLayoutDirty) {
+       refreshSpreadLayout();
+     }
++    if (editSpreadQuery(keysym)) {
++      return true;
++    }
+     if (keysym == XKB_KEY_Escape) {
+       beginClose(nullptr);
+       return true;
+@@ -335,6 +428,11 @@ namespace umbriel {
+       if (m_spreadSelected != nullptr) {
+         closeToWorkspace(m_spreadSelected->workspace(), m_spreadSelected, true);
+       } else {
++        if (!m_spreadQuery.empty()) {
++          gchar* quoted = g_shell_quote(m_spreadQuery.c_str());
++          m_server->spawn((std::string("/usr/lib/gurim-desktop/abrir-app ") + quoted).c_str());
++          g_free(quoted);
++        }
+         close();
+       }
+       return true;
+diff --git a/src/overview/spread_geometry.h b/src/overview/spread_geometry.h
+index e29889e..b11a674 100644
+--- a/src/overview/spread_geometry.h
++++ b/src/overview/spread_geometry.h
+@@ -5,6 +5,13 @@
+ #include <vector>
+ 
+ namespace umbriel {
++  // Gurim: room the spread's search field takes under the workspace row, and the field itself.
++  inline constexpr double kSpreadSearchBand = 60.0;
++  // Room under the last row, so its titles stay clear of a floating dock.
++  inline constexpr double kSpreadTitleRoom = 44.0;
++  inline constexpr double kSpreadSearchHeight = 40.0;
++  inline constexpr double kSpreadSearchWidth = 460.0;
++
+ 
+   // All coordinates are logical layout coordinates, including origins on other outputs or virtual workspaces.
+   struct SpreadBox {
 diff --git a/src/scene/effect_registry.cpp b/src/scene/effect_registry.cpp
 index a8fe7f7..73240c6 100644
 --- a/src/scene/effect_registry.cpp

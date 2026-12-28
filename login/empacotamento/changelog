@@ -6,8 +6,10 @@ gurim-login (0.1.0~beta1) resolute; urgency=medium
 
 gurim-login (0.1.0~alfa3) resolute; urgency=medium
 
-  * Sessão Manutenção: depois da senha, um menu para voltar ao login antigo, abrir o terminal ou reiniciar.
-  * Volta automática: se ninguém entrar pela tela nova, a de antes volta no início seguinte.
+  * Sessão Manutenção: depois da senha, um menu para voltar ao login antigo,
+    abrir o terminal ou reiniciar.
+  * Volta automática: se ninguém entrar pela tela nova, a de antes volta no
+    início seguinte.
   * "gurim-login estado" diz qual tela está em uso.
 
  -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 11:00:00 -0300

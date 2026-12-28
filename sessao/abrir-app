@@ -1,0 +1,30 @@
+#!/usr/bin/python3 -I
+"""Abre o programa que melhor combina com o texto digitado na visão geral."""
+import subprocess
+import sys
+import unicodedata
+
+from gi.repository import Gio, GLib
+
+
+def limpo(t):
+    return "".join(c for c in unicodedata.normalize("NFKD", t or "") if not unicodedata.combining(c)).casefold().strip()
+
+
+busca = limpo(" ".join(sys.argv[1:]))
+melhor = None
+for app in Gio.AppInfo.get_all() if busca else []:
+    if not app.should_show():
+        continue
+    nome = limpo(app.get_display_name())
+    resto = limpo(" ".join([app.get_generic_name() or "", *app.get_keywords(), app.get_id() or ""]))
+    nota = 0 if nome == busca else 1 if nome.startswith(busca) else 2 if any(p.startswith(busca) for p in nome.split()) else 3 if busca in nome else 4 if busca in resto else 9
+    if nota < 9 and (melhor is None or (nota, len(nome)) < melhor[0]):
+        melhor = ((nota, len(nome)), app)
+if melhor:
+    try:
+        melhor[1].launch([], None)
+    except GLib.Error as e:
+        raise SystemExit(f"abrir-app: {e.message}")
+elif busca:
+    subprocess.run(["notify-send", "-a", "Visão geral", "-i", "edit-find", "Nada encontrado", "Nenhuma janela ou app combina com esse nome."], check=False)

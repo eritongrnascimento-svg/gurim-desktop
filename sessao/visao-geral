@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -I
+"""Abre ou fecha a visão geral, pelo mesmo caminho da Ilha. É o que o botão da dock roda."""
+from gi.repository import Gio, GLib
+try:
+    Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut",
+                                                    GLib.Variant("(s)", ("Overview",)), None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None)
+except GLib.Error as e:
+    raise SystemExit(f"visao-geral: {e.message}")

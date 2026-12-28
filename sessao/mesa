@@ -18,6 +18,7 @@ import visual as V  # noqa: E402
 
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gurim-desktop")
 PAPEL, ESTADO, MODO = os.path.join(CONF, "papel"), os.path.join(CONF, "mesa.json"), os.path.join(CONF, "modo")
+PAINEL = os.path.join(CONF, "painel.json")
 PREPARAR = "/usr/lib/gurim-desktop/preparar"
 LADO, ALTO, ICONE, FOLGA = 108, 112, 56, 12
 IMAGENS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".avif", ".jxl", ".svg")
@@ -106,6 +107,8 @@ def painel(*onde):
 
 
 def abrir(caminho, confiar=False):
+    if isinstance(caminho, Especial):
+        return caminho.abrir()
     if caminho.endswith(".desktop") and os.path.isfile(caminho):
         return abrir_atalho(caminho, confiar)
     try:
@@ -289,6 +292,54 @@ class Item:
                 pass
 
 
+class Especial(Item):
+    """Um ícone que não é arquivo da pasta: pasta pessoal, computador, lixeira ou um disco. Não se copia, renomeia nem apaga."""
+    def __init__(self, tipo, rotulo, icone, uri, volume=None):
+        self.especial, self.rotulo, self.icone, self.uri, self.volume = tipo, rotulo, icone, uri, volume
+        self.caminho = (Gio.File.new_for_uri(uri).get_path() or "") if uri else ""
+        self.nome = f"/{tipo}/{uri or rotulo}"  # nenhum arquivo tem barra no nome: nunca se confunde com um
+        self.pasta, self.tipo, self.tamanho, self.data = bool(self.caminho) and tipo != "computador", "", 0, 0
+
+    def abrir(self):
+        if self.uri:
+            try:
+                return Gio.AppInfo.launch_default_for_uri(self.uri, Gdk.Display.get_default().get_app_launch_context())
+            except GLib.Error as e:
+                return erro(None, "Nenhum gerenciador de arquivos abriu este lugar." if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_SUPPORTED) else e.message)
+        def montou(v, r):
+            try:
+                v.mount_finish(r)
+                m = v.get_mount()
+                if m:
+                    Gio.AppInfo.launch_default_for_uri(m.get_root().get_uri(), None)
+            except GLib.Error as e:
+                if not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.FAILED_HANDLED):
+                    erro(None, f"Não abriu {self.rotulo}: {e.message}")
+        return self.volume.mount(Gio.MountMountFlags.NONE, Gtk.MountOperation(), None, montou)
+
+    def soltar(self):
+        """Ejeta, ou só desmonta quando o aparelho não sai."""
+        m = self.volume if isinstance(self.volume, Gio.Mount) else self.volume.get_mount()
+        if not m:
+            return
+        ejeta = m.can_eject()
+        def foi(x, r):
+            try:
+                (x.eject_with_operation_finish if ejeta else x.unmount_with_operation_finish)(r)
+            except GLib.Error as e:
+                if not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.FAILED_HANDLED):
+                    erro(None, f"{self.rotulo} ainda está em uso." if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.BUSY) else e.message)
+        (m.eject_with_operation if ejeta else m.unmount_with_operation)(Gio.MountUnmountFlags.NONE, Gtk.MountOperation(), None, foi)
+
+
+def lixeira_cheia():
+    try:
+        i = Gio.File.new_for_uri("trash:///").query_info("trash::item-count", Gio.FileQueryInfoFlags.NONE, None)
+        return i.get_attribute_uint32("trash::item-count") > 0
+    except GLib.Error:
+        return bool(glob.glob(os.path.join(GLib.get_user_data_dir(), "Trash/info/*.trashinfo")))
+
+
 class Mesa:
     """O que é comum a todas as telas."""
     def __init__(self):
@@ -318,6 +369,14 @@ class Mesa:
         visor = Gdk.Display.get_default()
         visor.connect("monitor-added", lambda *_: GLib.timeout_add(300, self.arrumar_telas))
         visor.connect("monitor-removed", lambda *_: GLib.timeout_add(300, self.arrumar_telas))
+        self.discos = Gio.VolumeMonitor.get()
+        for sinal in ("mount-added", "mount-removed", "volume-added", "volume-removed", "mount-changed"):
+            self.discos.connect(sinal, lambda *_: "volumes" in self.mostra and self.reler_logo())
+        try:
+            self.vigia_lixo = Gio.File.new_for_uri("trash:///").monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            self.vigia_lixo.connect("changed", lambda *_: "lixeira" in self.mostra and self.reler_logo())
+        except GLib.Error:
+            pass
         self.reler()
         self.arrumar_telas()
         if self.tem_pasta:
@@ -328,6 +387,8 @@ class Mesa:
                 print("mesa:", e.message, file=sys.stderr)
         self.vigia_papel = Gio.File.new_for_path(PAPEL).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
         self.vigia_papel.connect("changed", lambda *_: self.reler_papel())
+        self.vigia_painel = Gio.File.new_for_path(PAINEL).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.vigia_painel.connect("changed", lambda *_: self.quais() != self.mostra and self.reler_logo())
         self.barramento()
         self.compositor()
 
@@ -342,15 +403,42 @@ class Mesa:
             return False
         self.relendo = GLib.timeout_add(150, agora)
 
+    @staticmethod
+    def quais():
+        """Os ícones do sistema escolhidos em Configurações > Áreas de trabalho."""
+        try:
+            with open(PAINEL, encoding="utf-8") as f:
+                d = json.load(f)["mesa"]
+            return {k for k in ("pessoal", "computador", "lixeira", "volumes") if d.get(k) is True}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return set()
+
+    def especiais(self):
+        r, icone = [], Gio.ThemedIcon.new
+        if "pessoal" in self.mostra:
+            r.append(Especial("pessoal", "Pasta pessoal", icone("user-home"), GLib.filename_to_uri(os.path.expanduser("~"))))
+        if "computador" in self.mostra:
+            r.append(Especial("computador", "Computador", icone("computer"), "file:///"))
+        if "lixeira" in self.mostra:
+            r.append(Especial("lixeira", "Lixeira", icone("user-trash-full" if lixeira_cheia() else "user-trash"), "trash:///"))
+        if "volumes" in self.mostra:
+            for m in self.discos.get_mounts():
+                if not m.is_shadowed():
+                    r.append(Especial("volume", m.get_name(), m.get_icon(), m.get_root().get_uri(), m))
+            r += [Especial("volume", v.get_name(), v.get_icon(), "", v) for v in self.discos.get_volumes() if not v.get_mount() and v.can_mount()]
+        return r
+
     def reler(self):
+        self.mostra = self.quais()
         try:
             nomes = [n for n in os.listdir(self.pasta) if not n.startswith(".") and not n.endswith("~")] if self.tem_pasta else []
         except OSError:
             nomes = []
         chave = {"nome": lambda i: i.rotulo.casefold(), "tipo": lambda i: (i.tipo, i.rotulo.casefold()), "data": lambda i: -i.data, "tamanho": lambda i: -i.tamanho}[self.estado["ordem"]]
         self.itens = sorted((Item(os.path.join(self.pasta, n)) for n in nomes), key=lambda i: (not i.pasta, chave(i)))
+        self.itens = self.especiais() + self.itens
         self.escolhidos &= {i.nome for i in self.itens}
-        sobrou = {n: c for n, c in self.estado["lugares"].items() if n in nomes}
+        sobrou = {n: c for n, c in self.estado["lugares"].items() if n in nomes or n.startswith("/")}
         self.estado["lugares"] = sobrou
         for c in [c for c in self.minis if c not in {(i.caminho, i.data) for i in self.itens}]:
             del self.minis[c]
@@ -762,7 +850,7 @@ class Tela(Gtk.Window):
         ctrl = ev.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)
         if ev.type == Gdk.EventType.DOUBLE_BUTTON_PRESS and ev.button == 1 and i:
             self.aperto = None
-            abrir(i.caminho)
+            abrir(i if isinstance(i, Especial) else i.caminho)
             return True
         if ev.type != Gdk.EventType.BUTTON_PRESS:
             return True
@@ -818,7 +906,7 @@ class Tela(Gtk.Window):
 
     # ---- arrastar e soltar ----
     def dar(self, _w, _ctx, dados, _info, _hora):
-        dados.set_uris([Gio.File.new_for_path(i.caminho).get_uri() for i in self.marcados()])
+        dados.set_uris([Gio.File.new_for_path(i.caminho).get_uri() for i in self.arquivos()])
 
     def largou(self, w, ctx, x, y, hora):
         self.drag_get_data(ctx, Gdk.Atom.intern("text/uri-list", False), hora)
@@ -829,10 +917,14 @@ class Tela(Gtk.Window):
         caminhos = [p for p in (Gio.File.new_for_uri(u).get_path() for u in dados.get_uris() or []) if p]
         daqui = Gtk.drag_get_source_widget(ctx) is not None
         nomes = {i.nome for i in self.marcados()} if daqui else set()
+        if daqui and not caminhos:  # só ícones do sistema: mudam de lugar, e nada é copiado
+            alvo = None
         mover = daqui or ctx.get_selected_action() == Gdk.DragAction.MOVE
         # Quem apaga o original é quem move o arquivo, nunca o app de origem.
         Gtk.drag_finish(ctx, bool(caminhos), False, hora)
         if alvo and alvo.nome not in nomes and caminhos:
+            if getattr(alvo, "especial", "") == "lixeira":
+                return m.lixeira([Item(c) for c in caminhos])
             if alvo.pasta:
                 return m.trazer(caminhos, mover, alvo.caminho)
             if alvo.nome.endswith(".desktop"):
@@ -862,7 +954,7 @@ class Tela(Gtk.Window):
 
     # ---- copiar e colar ----
     def copiar(self, recortar=False):
-        itens = self.marcados()
+        itens = self.arquivos()
         if not itens:
             return
         self.copiados = ("cut" if recortar else "copy", [Gio.File.new_for_path(i.caminho).get_uri() for i in itens])
@@ -911,6 +1003,10 @@ class Tela(Gtk.Window):
     def marcados(self):
         return [i for i in self.mesa.itens if i.nome in self.mesa.escolhidos]
 
+    def arquivos(self):
+        """Os escolhidos que são arquivos de verdade."""
+        return [i for i in self.marcados() if not isinstance(i, Especial)]
+
     def tecla(self, _w, ev):
         m, k, ctrl = self.mesa, ev.keyval, ev.state & Gdk.ModifierType.CONTROL_MASK
         letra = chr(Gdk.keyval_to_unicode(k)).lower() if Gdk.keyval_to_unicode(k) else ""
@@ -922,10 +1018,10 @@ class Tela(Gtk.Window):
                 {"c": self.copiar, "x": lambda: self.copiar(True), "v": self.colar}[letra]()
         elif k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             for i in marcados[:10]:
-                abrir(i.caminho)
-        elif k == Gdk.KEY_Delete and marcados:
-            m.lixeira(marcados)
-        elif k == Gdk.KEY_F2 and len(marcados) == 1:
+                abrir(i if isinstance(i, Especial) else i.caminho)
+        elif k == Gdk.KEY_Delete and self.arquivos():
+            m.lixeira(self.arquivos())
+        elif k == Gdk.KEY_F2 and len(marcados) == 1 and self.arquivos():
             self.renomear(marcados[0])
         elif k == Gdk.KEY_F5:
             m.reler_logo()
@@ -966,7 +1062,36 @@ class Tela(Gtk.Window):
     def por(menu, nome, f=None, ligado=True, icone="", tecla="", marca=None):
         return V.item(menu, nome, f, icone, tecla, ligado, marca)
 
+    def menu_especial(self, menu, itens):
+        self.por(menu, "Abrir", lambda: [i.abrir() for i in itens[:10]], icone="document-open", tecla="Enter")
+        i = itens[0]
+        if len(itens) == 1 and i.especial == "volume" and i.uri:
+            self.por(menu, "Ejetar" if i.volume.can_eject() else "Desmontar", i.soltar, i.volume.can_eject() or i.volume.can_unmount(), icone="media-eject")
+        if len(itens) == 1 and i.especial == "lixeira":
+            self.por(menu, "Esvaziar a lixeira", self.esvaziar, lixeira_cheia(), icone="edit-delete")
+        self.por(menu, None)
+        self.por(menu, "Escolher os ícones", lambda: painel("areas", "ic_pessoal"), icone="preferences-system")
+
+    @staticmethod
+    def esvaziar():
+        d = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE, text="Esvaziar a lixeira?", secondary_text="Tudo o que está nela é apagado e não volta.")
+        d.set_title("Lixeira")
+        d.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Esvaziar", Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.CANCEL)
+        def foi(j, r):
+            j.destroy()
+            if r == Gtk.ResponseType.OK:
+                def fazer():
+                    r = subprocess.run(["gio", "trash", "--empty"], capture_output=True, text=True, check=False)
+                    if r.returncode:
+                        GLib.idle_add(lambda: erro(None, "Nem tudo saiu da lixeira:\n" + r.stderr.strip()[:300]) and False)
+                threading.Thread(target=fazer, daemon=True).start()
+        d.connect("response", foi)
+        d.show()
+
     def menu_item(self, menu, itens):
+        if any(isinstance(i, Especial) for i in itens):
+            return self.menu_especial(menu, [i for i in itens if isinstance(i, Especial)])
         um = itens[0] if len(itens) == 1 else None
         self.por(menu, "Abrir", lambda: [abrir(i.caminho) for i in itens[:10]], icone="document-open", tecla="Enter")
         if um and not um.pasta and um.tipo and not um.nome.endswith(".desktop"):
@@ -1015,6 +1140,7 @@ class Tela(Gtk.Window):
             self.por(ordem, nome, lambda chave=chave: self.ordenar(chave), marca=e["ordem"] == chave)
         self.por(menu, "Ordenar por", icone="view-sort-ascending").set_submenu(ordem)
         self.por(menu, "Alinhar ícones", lambda: self.ordenar(e["ordem"]), icone="view-grid")
+        self.por(menu, "Escolher os ícones", lambda: painel("areas", "ic_pessoal"), icone="user-home")
         self.por(menu, "Mostrar ícones", lambda: (e.update(icones=not e["icones"]), m.guardar(), m.redesenhar()), marca=bool(e["icones"]))
         self.por(menu, None)
         self.por(menu, "Abrir no gerenciador de arquivos", lambda: abrir(m.pasta), pode, icone="system-file-manager")

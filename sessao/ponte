@@ -4,8 +4,11 @@
 De um lado, o compositor (soquete dele, uma linha JSON por pedido). Do outro, os nomes do KDE que a Ilha usa no D-Bus.
 Só repassa: não lê o conteúdo das janelas nem grava nos ajustes do Plasma.
 """
-import configparser, json, os, re, shutil, signal, socket, subprocess, sys, threading, unicodedata, uuid
+import configparser, json, os, re, shutil, signal, socket, subprocess, sys, threading, time, unicodedata, uuid
 from gi.repository import Gio, GLib
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.dont_write_bytecode = True
+import ilharc  # noqa: E402
 
 SOQUETE = os.environ.get("UMBRIEL_SOCKET", "")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -101,7 +104,7 @@ OBJETOS = {  # nome no barramento -> [(caminho, interface)]
     "org.kde.KWin": [("/Scripting", "org.kde.kwin.Scripting"), ("/Scripting/Script1", "org.kde.kwin.Script"), ("/Effects", "org.kde.kwin.Effects"), ("/KWin", "org.kde.KWin"),
                      ("/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager"), ("/org/kde/KWin/NightLight", "org.kde.KWin.NightLight"),
                      ("/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2")],
-    "org.kde.kglobalaccel": [("/kglobalaccel", "org.kde.KGlobalAccel"), ("/component/kwin", "org.kde.kglobalaccel.Component")],
+    "org.kde.kglobalaccel": [("/kglobalaccel", "org.kde.KGlobalAccel"), ("/component/kwin", "org.kde.kglobalaccel.Component"), ("/component/plasmashell", "org.kde.kglobalaccel.Component")],
     "org.kde.keyboard": [("/Layouts", "org.kde.KeyboardLayouts")],
     "org.kde.Shutdown": [("/Shutdown", "org.kde.Shutdown")],
     "org.kde.LogoutPrompt": [("/LogoutPrompt", "org.kde.LogoutPrompt")],
@@ -223,6 +226,243 @@ def acao(nome, **campos):
     return compositor({"cmd": "action", "action": nome, **campos})
 
 
+AVISOS = ("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications")
+
+
+def no_horario(d, agora):
+    """d["de"] e d["ate"] são "HH:MM"; o período pode atravessar a meia-noite. agora: minutos desde a meia-noite."""
+    try:
+        de, ate = (int(x[:2]) * 60 + int(x[3:5]) for x in (d["de"], d["ate"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+    return de <= agora < ate if de < ate else agora >= de or agora < ate if de > ate else False
+
+
+class NaoPerturbe:
+    """Liga o "não perturbe" da Ilha na mão ou no horário, e deixa passar os apps escolhidos.
+
+    A Ilha é quem mostra os avisos. Um app liberado que avisa durante o silêncio tem o aviso repetido uma vez como importante,
+    que é o que a Ilha deixa passar. A escuta só existe enquanto há silêncio e há app liberado; nada é guardado."""
+    def __init__(self, con):
+        self.con, self.d, self.senha, self.pedindo, self.calado, self.dispensado = con, {}, 0, False, False, False
+        self.escuta, self.meus = None, {}
+        con.signal_subscribe(None, "org.freedesktop.DBus.Properties", "PropertiesChanged", AVISOS[1], AVISOS[0], Gio.DBusSignalFlags.NONE,
+                             lambda _c, _q, _p, _i, _s, v: self.mudou(v.unpack()[1]))
+        con.signal_subscribe(None, AVISOS[2], "ActionInvoked", AVISOS[1], None, Gio.DBusSignalFlags.NONE, lambda _c, _q, _p, _i, _s, v: self.clicou(*v.unpack()[:2]))
+        con.signal_subscribe(None, AVISOS[2], "NotificationClosed", AVISOS[1], None, Gio.DBusSignalFlags.NONE, lambda _c, _q, _p, _i, _s, v: self.meus.pop(v.unpack()[0], None))
+        Gio.bus_watch_name_on_connection(con, AVISOS[0], Gio.BusNameWatcherFlags.NONE, lambda *_: self.voltou(), lambda *_: self.sumiu())
+        GLib.timeout_add_seconds(20, lambda: self.rever() or True)
+
+    def ajustar(self, d):
+        if d != self.d:
+            if d.get("ligado") != self.d.get("ligado") or [d.get(k) for k in ("agenda", "de", "ate")] != [self.d.get(k) for k in ("agenda", "de", "ate")]:
+                self.dispensado = False
+            self.d = d
+            self.rever()
+            self.ouvir()
+
+    def quer(self):
+        h = GLib.DateTime.new_now_local()
+        dentro = self.d.get("agenda") is True and no_horario(self.d, h.get_hour() * 60 + h.get_minute())
+        if not dentro:
+            self.dispensado = False  # quem desligou no meio do horário só volta a ter silêncio no próximo
+        ate = self.d.get("calado_ate")
+        if isinstance(ate, int) and not isinstance(ate, bool) and time.time() < ate:
+            return True
+        return self.d.get("ligado") is True or dentro and not self.dispensado
+
+    def rever(self):
+        quer = self.quer()
+        if quer and not self.senha and not self.pedindo:
+            self.pedindo = True
+            def veio(c, r):
+                self.pedindo = False
+                try:
+                    self.senha = c.call_finish(r).unpack()[0]
+                except GLib.Error:  # a Ilha ainda não abriu: a próxima conferida tenta de novo
+                    return
+                self.rever()
+            self.con.call(*AVISOS, "Inhibit", GLib.Variant("(ssa{sv})", ("gurim-desktop", "Não perturbe", {})), GLib.VariantType("(u)"), Gio.DBusCallFlags.NO_AUTO_START, 5000, None, veio)
+        elif not quer and self.senha:
+            self.con.call(*AVISOS, "UnInhibit", GLib.Variant("(u)", (self.senha,)), None, Gio.DBusCallFlags.NO_AUTO_START, 5000, None, None)
+            self.senha = 0
+
+    def desligar(self):
+        """A pessoa desligou pela Ilha."""
+        self.dispensado = True
+        try:
+            with open(PAINEL, encoding="utf-8") as f:
+                tudo = json.load(f)
+            if tudo["avisos"].pop("calado_ate", None) or tudo["avisos"].get("ligado"):
+                tudo["avisos"]["ligado"] = False
+                gravar(PAINEL, tudo)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        self.d = {**self.d, "ligado": False, "calado_ate": None}
+        self.rever()
+
+    def voltou(self):
+        self.senha = 0
+        self.rever()
+        def veio(c, r):
+            try:
+                self.mudou({"Inhibited": c.call_finish(r).unpack()[0]})
+            except GLib.Error:
+                pass
+        self.con.call(AVISOS[0], AVISOS[1], "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (AVISOS[2], "Inhibited")), None, Gio.DBusCallFlags.NONE, 5000, None, veio)
+
+    def sumiu(self):
+        self.senha, self.calado = 0, False
+        self.ouvir()
+
+    def mudou(self, d):
+        if isinstance(d.get("Inhibited"), bool):
+            self.calado = d["Inhibited"]
+            self.ouvir()
+
+    def liberados(self):
+        v = self.d.get("apps")
+        return [str(x) for x in v[:64]] if isinstance(v, list) else []
+
+    def ouvir(self):
+        deve = self.calado and bool(self.liberados()) and shutil.which("busctl") is not None
+        if deve and not self.escuta:
+            try:  # stdbuf: sem ele o busctl só entrega os avisos quando junta 4 KB
+                p = subprocess.Popen(["stdbuf", "-oL", "busctl", "--user", "--json=short", "--match=type='method_call',interface='org.freedesktop.Notifications',member='Notify'", "monitor"],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            except OSError:
+                return
+            self.escuta = p
+            def ler():
+                for linha in p.stdout:
+                    GLib.idle_add(lambda x=linha: self.chegou(x) and False)
+                p.wait()
+                GLib.idle_add(lambda: self.escuta is p and setattr(self, "escuta", None) and False)
+            threading.Thread(target=ler, daemon=True).start()
+        elif not deve and self.escuta:
+            self.escuta.terminate()
+            self.escuta = None
+
+    def chegou(self, linha):
+        try:
+            nome, _troca, icone, titulo, texto, _acoes, dicas, _tempo = json.loads(linha)["payload"]["data"]
+            dica = {k: v.get("data") for k, v in dicas.items()}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return
+        if dica.get("urgency") == 2 or dica.get("x-gurim-repetido") or not self.calado:
+            return
+        dono, app = self.de_quem(str(dica.get("desktop-entry") or ""), str(nome))
+        if not dono:
+            return
+        def veio(c, r):
+            try:
+                self.meus[c.call_finish(r).unpack()[0]] = app
+            except GLib.Error:
+                pass
+        dicas = {"desktop-entry": GLib.Variant("s", dono), "urgency": GLib.Variant("y", 2), "transient": GLib.Variant("b", True), "x-gurim-repetido": GLib.Variant("b", True)}
+        self.con.call(*AVISOS, "Notify", GLib.Variant("(susssasa{sv}i)", (str(nome), 0, str(icone), str(titulo), str(texto), ["default", "Abrir"], dicas, -1)),
+                      GLib.VariantType("(u)"), Gio.DBusCallFlags.NO_AUTO_START, 5000, None, veio)
+
+    def de_quem(self, entrada, nome):
+        """O app liberado que mandou o aviso: pelo arquivo .desktop que ele informa ou, sem isso, pelo nome."""
+        for i in self.liberados():
+            try:
+                app = Gio.DesktopAppInfo.new(i)
+            except TypeError:  # desinstalado
+                continue
+            curto = i.removesuffix(".desktop")
+            if entrada.removesuffix(".desktop").casefold() == curto.casefold() if entrada else nome.casefold() in (curto.casefold(), app.get_name().casefold(), app.get_display_name().casefold()):
+                return curto, app
+        return "", None
+
+    def clicou(self, numero, acao_):
+        app = self.meus.pop(numero, None)
+        if app and acao_ == "default":
+            try:
+                app.launch([], None)
+            except GLib.Error as e:
+                print("ponte:", e.message, file=sys.stderr)
+
+
+class BotaoDaVisao:
+    """O botão da visão geral, na Ilha (um ícone da bandeja, fixado) ou na dock (o último fixado, antes da lixeira)."""
+    ATALHO, IDENT = "gurim-visao-geral.desktop", "gurim-visao-geral"
+    IFACE = """<node><interface name="org.kde.StatusNotifierItem"><property name="Category" type="s" access="read"/><property name="Id" type="s" access="read"/>
+<property name="Title" type="s" access="read"/><property name="Status" type="s" access="read"/><property name="IconName" type="s" access="read"/><property name="ItemIsMenu" type="b" access="read"/>
+<property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
+<method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="SecondaryActivate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+<method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="Scroll"><arg type="i" direction="in"/><arg type="s" direction="in"/></method></interface></node>"""
+
+    def __init__(self, abrir):
+        self.abrir, self.onde, self.con, self.vigia = abrir, None, None, 0
+
+    def por(self, onde):
+        if onde not in ("", "ilha", "dock") or onde == self.onde:  # nunca escolhido: nada da Ilha é tocado
+            return
+        self.onde = onde
+        try:
+            self.na_dock(onde == "dock")
+            ilharc.na_lista("trayPinned", self.IDENT, onde == "ilha")
+        except OSError as e:
+            print("ponte: ilharc:", e, file=sys.stderr)
+        self.bandeja(onde == "ilha")
+
+    def na_dock(self, dentro):
+        """Quem nunca mexeu nos fixados não tem a lista gravada: a Ilha usa a inicial dela. Gravar só o botão esvaziaria a dock."""
+        inicial = [self.padrao_de("inode/directory") or "org.kde.dolphin.desktop", self.padrao_de("x-scheme-handler/https") or self.padrao_de("x-scheme-handler/http")]
+        tem = set()
+        for i in [*inicial, "lume-store.desktop", "io.github.gurim.Player.desktop", "gurim-update.desktop", "org.kde.konsole.desktop", "systemsettings.desktop"]:
+            try:
+                if i and i not in tem and Gio.DesktopAppInfo.new(i):
+                    tem.add(i)
+                    inicial.append(i)
+            except TypeError:  # não instalado
+                pass
+        inicial = inicial[2:]
+        gravada = ilharc.ler("dockPinned", None)
+        antes = inicial if gravada is None else [x for x in gravada.split("\n") if x]
+        depois = [x for x in antes if x != self.ATALHO] + ([self.ATALHO] if dentro else [])
+        if dentro and self.ATALHO in antes or depois == antes:
+            return
+        ilharc.por("dockPinned", None if depois == inicial else "".join(x + "\n" for x in depois))
+
+    @staticmethod
+    def padrao_de(tipo):
+        """A mesma conta da Ilha: a primeira entrada de [Default Applications] nos mimeapps.list."""
+        for pasta in (CONF, *GLib.get_system_config_dirs(), os.path.join(GLib.get_user_data_dir(), "applications"), *(os.path.join(d, "applications") for d in GLib.get_system_data_dirs())):
+            try:
+                with open(os.path.join(pasta, "mimeapps.list"), encoding="utf-8", errors="replace") as f:
+                    texto = f.read()
+            except OSError:
+                continue
+            m = re.search(r"^\[Default Applications\]\n((?:(?!\[).*\n?)*)", texto, re.M)
+            v = re.search(rf"^{re.escape(tipo)}\s*=\s*([^;\n]+)", m[1], re.M) if m else None
+            if v:
+                return v[1].strip()
+        return ""
+
+    def bandeja(self, ligar):
+        if self.con:
+            Gio.bus_unwatch_name(self.vigia)
+            self.con.close_sync(None)
+            self.con = None
+        if not ligar:
+            return
+        # Uma ligação só do ícone: fechada, a bandeja tira o ícone sozinha.
+        self.con = Gio.DBusConnection.new_for_address_sync(Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION), Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+        self.con.set_exit_on_close(False)
+        v = {"Category": GLib.Variant("s", "SystemServices"), "Id": GLib.Variant("s", self.IDENT), "Title": GLib.Variant("s", "Visão geral"), "Status": GLib.Variant("s", "Active"),
+             "IconName": GLib.Variant("s", "gurim-visao-geral-symbolic"), "ItemIsMenu": GLib.Variant("b", False), "ToolTip": GLib.Variant("(sa(iiay)ss)", ("", [], "Visão geral", ""))}
+        def chamada(_c, _q, _cam, _if, metodo, _args, resposta):
+            if metodo in ("Activate", "SecondaryActivate"):
+                self.abrir()
+            resposta.return_value(None)
+        self.con.register_object("/StatusNotifierItem", Gio.DBusNodeInfo.new_for_xml(self.IFACE).interfaces[0], chamada, lambda _c, _q, _cam, _if, p: v[p], None)
+        def apareceu(c, _n, _d):
+            c.call("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher", "RegisterStatusNotifierItem", GLib.Variant("(s)", (c.get_unique_name(),)), None, Gio.DBusCallFlags.NONE, 5000, None, None)
+        self.vigia = Gio.bus_watch_name_on_connection(self.con, "org.kde.StatusNotifierWatcher", Gio.BusNameWatcherFlags.NONE, apareceu, None)
+
+
 class LuzNoturna:
     """A cor da tela à noite, com a temperatura escolhida nos ajustes. Quem muda a cor é o gammastep."""
     def __init__(self, avisar):
@@ -323,6 +563,8 @@ class Ponte:
         self.componentes = {"kwin": {}}
         self.luz = LuzNoturna(lambda mudou: self.con.emit_signal(None, "/org/kde/KWin/NightLight", "org.freedesktop.DBus.Properties", "PropertiesChanged",
                                                                  GLib.Variant("(sa{sv}as)", ("org.kde.KWin.NightLight", mudou, []))))
+        self.quieto = NaoPerturbe(self.con)
+        self.botao_visao = BotaoDaVisao(lambda: self.atalho("Overview"))
         for nome, objetos in OBJETOS.items():
             for caminho, iface in objetos:
                 self.con.register_object(caminho, IFACES[iface], self.chamada, self.ler, self.gravar)
@@ -497,6 +739,8 @@ class Ponte:
                 compositor({"cmd": "config-set", "args": [k, toml(v)]})
         self.visual()
         self.luz.ajustar(painel("luz"))
+        self.quieto.ajustar(painel("avisos"))
+        self.botao_visao.por(painel("visao").get("botao"))
         self.ver_telas()
         return False
 
@@ -839,6 +1083,9 @@ class Ponte:
             dono = self.componente(caminho)
             if dono == "kwin":
                 self.atalho(a[0])
+            elif caminho == "/component/plasmashell":  # é assim que a Ilha desliga um silêncio que não foi ela que ligou
+                if a[0] == "toggle do not disturb":
+                    self.quieto.desligar()
             elif a[0] in self.componentes.get(dono, {}):
                 agora = GLib.get_monotonic_time() // 1000
                 for sinal in ("globalShortcutPressed", "globalShortcutReleased"):
@@ -967,7 +1214,7 @@ class Ponte:
                     self.avisar_otimizador(quem, tipo, quais)
 
     def atalho(self, nome):
-        feito = {"Overview": lambda: acao("overview-toggle"), "Edit Tiles": self.alternar_modo,
+        feito = {"Overview": lambda: acao("overview-toggle", mode="spread"), "Edit Tiles": self.alternar_modo,
                  "Expose": lambda: acao("overview-toggle", mode="spread"), "Show Desktop": lambda: acao("workspace-toggle-show-desktop"),
                  "Grid View": lambda: acao("overview-toggle")}.get(nome)
         if feito:

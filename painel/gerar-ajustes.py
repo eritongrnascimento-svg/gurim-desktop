@@ -101,14 +101,28 @@ animacoes | Aparência | media-playback-start | Animações | Como as janelas ab
 - an_ritmo | power-profile-performance | Ritmo | | suave rápido elástico curva
 - veloc | appointment-soon | Duração | | rápido lento velocidade
 - gelatina | weather-windy | Janela gelatina | Balança ao arrastar | instável efeito wobbly
-areas | Aparência | view-app-grid | Áreas de trabalho | Separe trabalho, jogos e estudo. | kwin_virtualdesktops
+areas | Aparência | view-app-grid | Áreas de trabalho | Áreas, visão geral e os ícones que aparecem. | kwin_virtualdesktops
 - quantas | view-app-grid | Quantas áreas | Em cada tela | desktops virtuais número
 - volta | media-playlist-repeat | Da última voltar à primeira | | circular
 - eixo | object-flip-horizontal | Direção | | lado cima
 - a_atalhos | input-keyboard | Atalhos das áreas | | trocar mover
+- v_botao | view-app-grid | Botão da visão geral | Mostra todas as janelas | overview exposé dock ilha lixeira
+- v_alt | input-keyboard | Alt + Tab | | trocar janela overview visão geral
+- ic_pessoal | user-home | Pasta pessoal | | ícone área de trabalho mostrar home
+- ic_computador | computer | Computador | | ícone área de trabalho mostrar disco sistema
+- ic_lixeira | user-trash | Lixeira | | ícone área de trabalho mostrar
+- ic_volumes | drive-removable-media | Discos e pendrives | | ícone área de trabalho mostrar volumes usb hd
 avisos | Sistema | preferences-system-notifications | Notificações | Quem mostra os avisos é a Ilha. | notifications
 - teste | preferences-system-notifications | Mandar um aviso | Para ver como fica | testar
-- ilha | preferences-system | Ajustes da Ilha | Onde aparece, som e não perturbe | central perturbe silenciar
+- np_ligado | notifications-disabled | Não perturbe | Os avisos vão só para a lista | silenciar calar silêncio
+- np_tempo | chronometer | Só por um tempo | | não perturbe silenciar 1 hora amanhã
+- np_agenda | appointment-soon | Todo dia, no horário | | não perturbe silenciar noite programar
+- np_de | go-next | Começa | | não perturbe horário
+- np_ate | go-previous | Termina | | não perturbe horário
+- np_alarme | alarm | Calar também alarmes e chamadas | Só durante o silêncio | não perturbe som
+- np_apps | starred | Podem avisar mesmo assim | | não perturbe exceção app liberar prioridade
+- av_conteudo | view-reveal | Mostrar o texto dos avisos | Desligado, aparece só o nome do app | privacidade conteúdo
+- ilha | preferences-system | Ajustes da Ilha | Onde aparece e sons | central
 energia | Sistema | battery | Energia | Perfil, bateria e o que acontece quando você para de usar. | powerdevilprofilesconfig energyinfo
 - perfil | power-profile-performance | Perfil | | desempenho economia equilibrado
 - bateria | battery | Bateria | | carga porcentagem
@@ -116,14 +130,22 @@ energia | Sistema | battery | Energia | Perfil, bateria e o que acontece quando 
 - dorme_tomada | weather-clear-night | Suspender, na tomada | | dormir
 - tela_bateria | video-display | Apagar a tela, na bateria | | desligar monitor tempo
 - dorme_bateria | weather-clear-night | Suspender, na bateria | | dormir
+- consumo | utilities-system-monitor | Consumo agora | | watts temperatura placa de vídeo processador gasto
+- jogo_auto | applications-games | Modo jogo automático | Dá prioridade ao jogo aberto | gamemode gurim jogos
+- jogo_energia | power-profile-performance | Desempenho enquanto joga | Volta ao fechar o jogo | gurim jogos perfil
+- jogo_fps | view-statistics | Mostrar FPS nos jogos | Vale na próxima entrada | mangohud quadros
+- jogo_mais | input-gaming | Mais opções de jogos | No Gurim Jogos | proton ntfs núcleos
 apps | Sistema | application-x-executable | Aplicativos | Apps padrão e início automático. | componentchooser filetypes autostart
 - padrao | starred | Abrir sempre com | | navegador email pdf vídeo música foto terminal padrão
+- tipo | text-x-generic | Padrão por tipo de arquivo | | extensão jpg pdf mp4 zip abrir com associação
 - iniciar | media-playback-start | Abrir ao entrar | | início automático inicialização autostart
 - loja | system-software-install | Instalar e remover apps | Na Gurim Store | loja desinstalar
 idioma | Sistema | preferences-desktop-locale | Idioma e hora | Idioma, data, hora e fuso. | clock regionandlang
 - relogio | preferences-system-time | Agora | | hora data
 - ntp | view-refresh | Acertar pela internet | | relógio automático
 - fuso | mark-location | Fuso | | horário cidade
+- calendario | x-office-calendar | Calendário | | mês dia semana agenda
+- clima | weather-few-clouds | Clima | | tempo previsão chuva temperatura cidade
 - lingua | preferences-desktop-locale | Idioma do sistema | Vale na próxima entrada | português inglês
 contas | Sistema | system-users | Contas | Quem usa este computador e como entra. | users
 - foto | avatar-default | Sua foto | | imagem perfil avatar
@@ -148,11 +170,13 @@ sobre | Sistema | computer | Sobre e drivers | O computador, a placa de vídeo e
 - agora | utilities-system-monitor | Agora | | uso cpu ram
 - driver | temperature | Uso e temperatura | No Gurim-GPU | placa de vídeo nvidia amd intel gpu
 - outro_driver | package-x-generic | Outros drivers | Trocar ou voltar, se algo falhar | nvidia versão anterior
-- atualizar | software-update-available | Atualizações | No Gurim Update | update versão
-- ponto | document-open-recent | Voltar a um ponto anterior | No Gurim Recovery | backup restaurar
+- atualizar | software-update-available | Atualizações | Programas e apps do Gurim | update versão instalar verificar
+- ponto | document-open-recent | Voltar a um ponto anterior | O sistema como estava antes | backup restaurar snapshot versão
+- recuperacao | drive-harddisk | Partição de emergência | Conserta o PC que não liga · beta | gurim recovery recuperação reparo boot
 - dados | edit-copy | Copiar dados | Para pedir suporte | processador memória
 - relatorio | help-about | Relatório para o suporte | Sem dados pessoais | ajuda problema defeito
-- licencas | text-x-generic | Licenças | | código aberto sobre
+- licencas | gurim-logo | Sobre o Gurim OS | O projeto, o código e as licenças | código aberto sobre github site licença
+- apoiar | emblem-favorite | Apoiar o projeto | No site do Gurim | doar contribuir ajuda
 """
 paginas = []
 for linha in P.strip().splitlines():

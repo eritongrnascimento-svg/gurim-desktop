@@ -678,7 +678,7 @@
   "secao": "Aparência",
   "icone": "view-app-grid",
   "nome": "Áreas de trabalho",
-  "sub": "Separe trabalho, jogos e estudo.",
+  "sub": "Áreas, visão geral e os ícones que aparecem.",
   "kcm": [
    "kcm_kwin_virtualdesktops"
   ],
@@ -706,6 +706,42 @@
     "titulo": "Atalhos das áreas",
     "sub": "",
     "palavras": "trocar mover"
+   },
+   "v_botao": {
+    "icone": "view-app-grid",
+    "titulo": "Botão da visão geral",
+    "sub": "Mostra todas as janelas",
+    "palavras": "overview exposé dock ilha lixeira"
+   },
+   "v_alt": {
+    "icone": "input-keyboard",
+    "titulo": "Alt + Tab",
+    "sub": "",
+    "palavras": "trocar janela overview visão geral"
+   },
+   "ic_pessoal": {
+    "icone": "user-home",
+    "titulo": "Pasta pessoal",
+    "sub": "",
+    "palavras": "ícone área de trabalho mostrar home"
+   },
+   "ic_computador": {
+    "icone": "computer",
+    "titulo": "Computador",
+    "sub": "",
+    "palavras": "ícone área de trabalho mostrar disco sistema"
+   },
+   "ic_lixeira": {
+    "icone": "user-trash",
+    "titulo": "Lixeira",
+    "sub": "",
+    "palavras": "ícone área de trabalho mostrar"
+   },
+   "ic_volumes": {
+    "icone": "drive-removable-media",
+    "titulo": "Discos e pendrives",
+    "sub": "",
+    "palavras": "ícone área de trabalho mostrar volumes usb hd"
    }
   }
  },
@@ -725,11 +761,59 @@
     "sub": "Para ver como fica",
     "palavras": "testar"
    },
+   "np_ligado": {
+    "icone": "notifications-disabled",
+    "titulo": "Não perturbe",
+    "sub": "Os avisos vão só para a lista",
+    "palavras": "silenciar calar silêncio"
+   },
+   "np_tempo": {
+    "icone": "chronometer",
+    "titulo": "Só por um tempo",
+    "sub": "",
+    "palavras": "não perturbe silenciar 1 hora amanhã"
+   },
+   "np_agenda": {
+    "icone": "appointment-soon",
+    "titulo": "Todo dia, no horário",
+    "sub": "",
+    "palavras": "não perturbe silenciar noite programar"
+   },
+   "np_de": {
+    "icone": "go-next",
+    "titulo": "Começa",
+    "sub": "",
+    "palavras": "não perturbe horário"
+   },
+   "np_ate": {
+    "icone": "go-previous",
+    "titulo": "Termina",
+    "sub": "",
+    "palavras": "não perturbe horário"
+   },
+   "np_alarme": {
+    "icone": "alarm",
+    "titulo": "Calar também alarmes e chamadas",
+    "sub": "Só durante o silêncio",
+    "palavras": "não perturbe som"
+   },
+   "np_apps": {
+    "icone": "starred",
+    "titulo": "Podem avisar mesmo assim",
+    "sub": "",
+    "palavras": "não perturbe exceção app liberar prioridade"
+   },
+   "av_conteudo": {
+    "icone": "view-reveal",
+    "titulo": "Mostrar o texto dos avisos",
+    "sub": "Desligado, aparece só o nome do app",
+    "palavras": "privacidade conteúdo"
+   },
    "ilha": {
     "icone": "preferences-system",
     "titulo": "Ajustes da Ilha",
-    "sub": "Onde aparece, som e não perturbe",
-    "palavras": "central perturbe silenciar"
+    "sub": "Onde aparece e sons",
+    "palavras": "central"
    }
   }
  },
@@ -779,6 +863,36 @@
     "titulo": "Suspender, na bateria",
     "sub": "",
     "palavras": "dormir"
+   },
+   "consumo": {
+    "icone": "utilities-system-monitor",
+    "titulo": "Consumo agora",
+    "sub": "",
+    "palavras": "watts temperatura placa de vídeo processador gasto"
+   },
+   "jogo_auto": {
+    "icone": "applications-games",
+    "titulo": "Modo jogo automático",
+    "sub": "Dá prioridade ao jogo aberto",
+    "palavras": "gamemode gurim jogos"
+   },
+   "jogo_energia": {
+    "icone": "power-profile-performance",
+    "titulo": "Desempenho enquanto joga",
+    "sub": "Volta ao fechar o jogo",
+    "palavras": "gurim jogos perfil"
+   },
+   "jogo_fps": {
+    "icone": "view-statistics",
+    "titulo": "Mostrar FPS nos jogos",
+    "sub": "Vale na próxima entrada",
+    "palavras": "mangohud quadros"
+   },
+   "jogo_mais": {
+    "icone": "input-gaming",
+    "titulo": "Mais opções de jogos",
+    "sub": "No Gurim Jogos",
+    "palavras": "proton ntfs núcleos"
    }
   }
  },
@@ -799,6 +913,12 @@
     "titulo": "Abrir sempre com",
     "sub": "",
     "palavras": "navegador email pdf vídeo música foto terminal padrão"
+   },
+   "tipo": {
+    "icone": "text-x-generic",
+    "titulo": "Padrão por tipo de arquivo",
+    "sub": "",
+    "palavras": "extensão jpg pdf mp4 zip abrir com associação"
    },
    "iniciar": {
     "icone": "media-playback-start",
@@ -842,6 +962,18 @@
     "titulo": "Fuso",
     "sub": "",
     "palavras": "horário cidade"
+   },
+   "calendario": {
+    "icone": "x-office-calendar",
+    "titulo": "Calendário",
+    "sub": "",
+    "palavras": "mês dia semana agenda"
+   },
+   "clima": {
+    "icone": "weather-few-clouds",
+    "titulo": "Clima",
+    "sub": "",
+    "palavras": "tempo previsão chuva temperatura cidade"
    },
    "lingua": {
     "icone": "preferences-desktop-locale",
@@ -1016,14 +1148,20 @@
    "atualizar": {
     "icone": "software-update-available",
     "titulo": "Atualizações",
-    "sub": "No Gurim Update",
-    "palavras": "update versão"
+    "sub": "Programas e apps do Gurim",
+    "palavras": "update versão instalar verificar"
    },
    "ponto": {
     "icone": "document-open-recent",
     "titulo": "Voltar a um ponto anterior",
-    "sub": "No Gurim Recovery",
-    "palavras": "backup restaurar"
+    "sub": "O sistema como estava antes",
+    "palavras": "backup restaurar snapshot versão"
+   },
+   "recuperacao": {
+    "icone": "drive-harddisk",
+    "titulo": "Partição de emergência",
+    "sub": "Conserta o PC que não liga · beta",
+    "palavras": "gurim recovery recuperação reparo boot"
    },
    "dados": {
     "icone": "edit-copy",
@@ -1038,10 +1176,16 @@
     "palavras": "ajuda problema defeito"
    },
    "licencas": {
-    "icone": "text-x-generic",
-    "titulo": "Licenças",
-    "sub": "",
-    "palavras": "código aberto sobre"
+    "icone": "gurim-logo",
+    "titulo": "Sobre o Gurim OS",
+    "sub": "O projeto, o código e as licenças",
+    "palavras": "código aberto sobre github site licença"
+   },
+   "apoiar": {
+    "icone": "emblem-favorite",
+    "titulo": "Apoiar o projeto",
+    "sub": "No site do Gurim",
+    "palavras": "doar contribuir ajuda"
    }
   }
  }

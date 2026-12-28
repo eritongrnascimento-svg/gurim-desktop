@@ -52,16 +52,18 @@ Relate problemas em [Issues](https://github.com/eritongrnascimento-svg/gurim-des
 
 ![Tela de bloqueio](capturas/5-bloqueio.webp)
 
+![Visão geral, com as áreas no topo e a busca](capturas/6-visao-geral.webp)
+
 As capturas são reais, feitas em ambiente de teste.
 
 ## O que falta e o que saber antes
 
 - Foi usada em um PC com NVIDIA. Ainda não foi testada em placas AMD e Intel.
-- Visão geral e Alt+Tab ainda não têm o desenho do Gurim. Faltam lupa, teclado na tela fora do bloqueio e o espelhamento de telas.
+- Faltam lupa, teclado na tela fora do bloqueio e o espelhamento de telas.
 - Um programa que já roda na sua conta ainda pode chamar as ferramentas autorizadas (`grim`, `wl-paste`) para ver a tela ou o que foi copiado.
 - O Gurim Files já aberto só muda de acabamento quando é aberto de novo.
 - Na primeira entrada, uma tela oferece os apps do Gurim que você ainda não tem. Nenhum é obrigatório.
-- Gravar pelo Gurim Captura 1.3.1 ainda não funciona: falta uma correção no app. Compartilhar a tela ou uma janela com outros programas funciona, com cerca de 20 quadros por segundo em nosso teste.
+- Gravar a tela pelo Gurim Captura precisa da versão 1.3.2 ou mais nova do app. Compartilhar a tela ou uma janela com outros programas funciona, com cerca de 20 quadros por segundo em nosso teste.
 
 ## Como é feito
 
@@ -76,7 +78,9 @@ A sessão lê do Plasma as telas, o teclado, o cursor e o papel de parede da pri
 | Tecla | Ação |
 |---|---|
 | Super | GurimPad |
-| Super + W | Visão geral |
+| Super + W | Visão geral: áreas, busca e todas as janelas |
+| Super + Tab | Áreas em sequência |
+| Super + I | Configurações |
 | Super + ← ou → | Metade da tela |
 | Super + ↑ ou ↓ | Maximizar ou minimizar |
 | Super + L | Bloquear |

@@ -15,6 +15,9 @@ except Exception:  # sem ela o painel ainda abre, com fundo de uma cor só
     AP = None
 
 CSS = """
+dialog, messagedialog, window.dialog, window.dm-dialogo { background: @m_opaco; background-image: none; color: @m_texto; }
+dialog .dialog-vbox, messagedialog .dialog-vbox, window.dialog .dialog-vbox, window.dm-dialogo > box, window.dm-dialogo .dialog-action-area { background: none; }
+messagedialog .titlebar, messagedialog headerbar, window.dm-dialogo headerbar { background: @m_opaco; background-image: none; border: none; border-bottom: 1px solid @m_linha; box-shadow: none; min-height: 40px; padding: 0 12px; }
 window.popup, window.popup decoration { background: transparent; box-shadow: none; border-radius: 8px; }
 menu, .menu, .context-menu { background-color: @dm_menu; background-image: none; color: @m_texto; border: 1px solid @m_linha2; border-radius: 8px; padding: 6px; }
 menu menuitem { min-height: 24px; min-width: 190px; padding: 3px 9px; margin: 0; border: none; border-radius: 4px; background: none; color: @m_texto; text-shadow: none; box-shadow: none; }
@@ -70,6 +73,19 @@ def ligar(css=""):
         p = Gtk.CssProvider()
         p.load_from_data(css.encode())
         Gtk.StyleContext.add_provider_for_screen(tela, p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+def dialogo(d):
+    """A barra e as cores do Gurim numa caixa de perguntas, com os botões do mesmo lado das outras janelas."""
+    barra = Gtk.HeaderBar(show_close_button=True)
+    r = Gtk.Label(label=d.get_title())
+    r.get_style_context().add_class("dm-titulo-janela")
+    barra.set_custom_title(r)
+    barra.show_all()
+    d.set_titlebar(barra)
+    d.get_style_context().add_class("dm-dialogo")
+    d.get_style_context().add_class("dc")
+    return d
 
 
 def janela(j, conteudo, titulo, icone, classe):

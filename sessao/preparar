@@ -92,7 +92,7 @@ def cursor():
 
 # Ação do KWin -> a mesma no compositor.
 ACOES = {
-    "Overview": "overview-toggle", "Grid View": "overview-toggle", "Expose": "overview-toggle spread", "ExposeAll": "overview-toggle spread",
+    "Overview": "overview-toggle spread", "Grid View": "overview-toggle", "Expose": "overview-toggle spread", "ExposeAll": "overview-toggle spread",
     "Show Desktop": "workspace-toggle-show-desktop", "Window Close": "window-close", "Kill Window": "window-kill",
     "Window Maximize": "window-toggle-maximize", "Window Minimize": "window-minimize", "Window Fullscreen": "window-toggle-fullscreen",
     "Window Quick Tile Left": "window-set-region left", "Window Quick Tile Right": "window-set-region right",

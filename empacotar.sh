@@ -23,8 +23,12 @@ baixar wlroots "$WLROOTS_URL" "$WLROOTS_TAG" "$WLROOTS_COMMIT"
 rm -rf trabalho/um
 for f in umbriel wlroots; do python3 fonte.py "trabalho/$f" "$f/gurim.patch" "trabalho/f-$f"; done
 export CFLAGS="-ffile-prefix-map=$raiz/trabalho=/fonte" CXXFLAGS="-ffile-prefix-map=$raiz/trabalho=/fonte"
-[ -d trabalho/b-wl ] || meson setup trabalho/b-wl trabalho/f-wlroots --prefix="$raiz/trabalho/wl" --libdir=lib --buildtype=release -Dexamples=false -Dwerror=false
-ninja -C trabalho/b-wl install
+# Prefixo do sistema, para a pasta de quem compilou não ficar gravada na biblioteca; só o arquivo do pkg-config aponta para cá.
+[ -d trabalho/b-wl ] || meson setup trabalho/b-wl trabalho/f-wlroots --prefix=/usr --libdir=lib --buildtype=release -Dexamples=false -Dwerror=false
+rm -rf trabalho/wl trabalho/wl-usr
+DESTDIR=$raiz/trabalho/wl-usr ninja -C trabalho/b-wl install
+mv trabalho/wl-usr/usr trabalho/wl; rmdir trabalho/wl-usr
+sed -i "s#^prefix=.*#prefix=$raiz/trabalho/wl#" trabalho/wl/lib/pkgconfig/wlroots-0.20.pc
 export PKG_CONFIG_PATH=$raiz/trabalho/wl/lib/pkgconfig
 # Tudo do compositor fica em /usr/lib/gurim-desktop, sem se misturar com outro wlroots ou Umbriel do sistema.
 [ -d trabalho/b-um ] || meson setup trabalho/b-um trabalho/f-umbriel --prefix=/usr/lib/gurim-desktop --libdir=lib --buildtype=release -Dtests=disabled -Dinit=systemd \
@@ -36,8 +40,8 @@ install -Dm755 -s "$o/bin/umbriel" "$b/bin/umbriel"
 install -Dm755 "$o/bin/start-umbriel" "$b/bin/start-umbriel"
 install -Dm644 -s trabalho/wl/lib/libwlroots-0.20.so "$b/lib/libwlroots-0.20.so"
 cp -r "$o/share" "$b/share"; rm -rf "$b/share/wayland-sessions"
-install -m755 sessao/sessao sessao/preparar sessao/escolher-arquivos sessao/escolher-tela sessao/bandeja sessao/bloquear sessao/carteira sessao/ponte sessao/aparelhos sessao/sair sessao/copiados sessao/mesa sessao/sem-plasma sessao/aquecer sessao/avisos sessao/pedir-senha sessao/aplicativos "$b/"
-install -m644 sessao/visual.py sessao/bloqueio.py "$b/"
+install -m755 sessao/sessao sessao/preparar sessao/escolher-arquivos sessao/escolher-tela sessao/bandeja sessao/bloquear sessao/carteira sessao/ponte sessao/aparelhos sessao/sair sessao/copiados sessao/mesa sessao/sem-plasma sessao/aquecer sessao/avisos sessao/pedir-senha sessao/aplicativos sessao/visao-geral sessao/abrir-app "$b/"
+install -m644 sessao/visual.py sessao/bloqueio.py sessao/ilharc.py "$b/"
 # A tela de bloqueio tem programa próprio: só um arquivo do administrador pode ser autorizado a trancar a tela.
 gcc -O2 -Wall -fPIE -pie -Wl,-z,relro,-z,now -s -o "$b/tela-bloqueio" sessao/tela-bloqueio.c -Wl,--no-as-needed -l:libgtk4-layer-shell.so.0 -l:libpython3.14.so.1.0
 chmod 755 "$b/tela-bloqueio"
@@ -48,6 +52,8 @@ install -m755 painel/configuracoes "$b/"
 python3 painel/gerar-ajustes.py; install -Dm644 painel/ajustes.json "$p/usr/share/$nome/ajustes.json"
 install -Dm644 painel/krunnerrc "$p/usr/share/$nome/ajustes/krunnerrc"
 install -Dm644 painel/systemsettings.desktop "$p/usr/share/$nome/ocultar/applications/systemsettings.desktop"
+install -Dm644 sessao/gurim-visao-geral.desktop "$p/usr/share/$nome/ocultar/applications/gurim-visao-geral.desktop"
+install -Dm644 -t "$p/usr/share/icons/hicolor/scalable/apps" sessao/gurim-visao-geral.svg sessao/gurim-visao-geral-symbolic.svg
 install -Dm644 painel/gurim-ajustes.desktop "$p/usr/share/$nome/ocultar/krunner/dbusplugins/gurim-ajustes.desktop"
 # Liga a oferta dos apps do Gurim na primeira entrada. Sem este arquivo ela nunca abre.
 printf 'Com este arquivo, a primeira entrada oferece os apps do Gurim que faltam.\n' | install -Dm644 /dev/stdin "$p/usr/share/$nome/oferecer-apps"
@@ -90,7 +96,7 @@ mkdir -p "$p/DEBIAN"
 printf '/etc/xdg/xdg-desktop-portal-wlr/Gurim\n' > "$p/DEBIAN/conffiles"
 tam=$(find "$p/usr" -type f -printf '%s\n' | awk '{s+=int(($1+1023)/1024)} END{print s}')
 sed "s/@SHLIBS@/$libs/; /^Architecture:/a Installed-Size: $tam" empacotamento/control > "$p/DEBIAN/control"
-(cd "$p" && find usr -type f ! -path '*\\*' -print0 | LC_ALL=C sort -z | xargs -0 md5sum) > "$p/DEBIAN/md5sums"
+(cd "$p" && find usr -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum | sed '/^\\/{s/^.//; s/\\\\/\\/g}') > "$p/DEBIAN/md5sums"
 chmod 644 "$p/DEBIAN/"*; chmod -R u=rwX,go=rX "$p"
 find "$p" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 dpkg-deb --root-owner-group -Zxz --build "$p" "dist/${nome}_${versao}_amd64.deb" >/dev/null
