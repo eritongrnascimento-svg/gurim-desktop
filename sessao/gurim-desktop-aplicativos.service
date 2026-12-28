@@ -1,0 +1,13 @@
+[Unit]
+Description=Oferece os apps do Gurim na primeira entrada
+# Sem este arquivo a oferta fica desligada.
+ConditionPathExists=/usr/share/gurim-desktop/oferecer-apps
+ConditionPathExists=!%E/gurim-desktop/aplicativos-perguntado
+PartOf=graphical-session.target
+After=umbriel.service ilha.service gurim-desktop-arquivos.service gurim-desktop-senha.service
+
+[Service]
+ExecStart=/usr/lib/gurim-desktop/aplicativos
+# Um apt no meio do trabalho termina sozinho, mesmo se a pessoa sair.
+KillMode=process
+Slice=app.slice

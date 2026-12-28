@@ -1,0 +1,11 @@
+[Unit]
+Description=Abre a carteira de senhas antes dos apps no Gurim Desktop
+PartOf=graphical-session.target
+After=umbriel.service
+Before=ilha.service xdg-desktop-autostart.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/gurim-desktop/carteira
+TimeoutStartSec=12
+Slice=background.slice

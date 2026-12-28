@@ -1,0 +1,72 @@
+#!/usr/bin/python3
+"""Lista do que foi copiado (Meta+V): escolhe um item e ele volta para a área de transferência."""
+import os, sys
+sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/gurim"]
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+import visual as V  # noqa: E402
+
+CSS = """
+window.cp, .cp headerbar { background: @m_opaco; background-image: none; }
+.cp headerbar { border: none; box-shadow: none; min-height: 42px; padding: 0 12px; }
+.dm-titulo-janela { font-weight: 600; color: @m_texto; }
+.cp-titulo { font-size: 18px; font-weight: 700; color: @m_texto; }
+.cp-nota { color: @m_suave; }
+.cp-item { background: @m_card; background-image: none; border: 1px solid @m_linha; border-radius: 4px; padding: 10px 14px; box-shadow: none;
+  color: @m_texto; text-shadow: none; }
+.cp-item:hover, .cp-item:focus { background: @m_card2; border-color: @m_destaque; }
+"""
+
+
+def klipper(metodo, args=None):
+    r = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.kde.klipper", "/klipper", "org.kde.klipper.klipper", metodo, args, None, Gio.DBusCallFlags.NONE, 3000, None)
+    return r.unpack()
+
+
+class Lista(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Copiados", resizable=False)
+        self.set_size_request(460, -1)
+        V.ligar(CSS)
+        self.get_style_context().add_class("cp")
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=20)
+        topo = Gtk.Box(spacing=8)
+        titulo = Gtk.Label(label="Copiados", xalign=0)
+        titulo.get_style_context().add_class("cp-titulo")
+        topo.pack_start(titulo, True, True, 0)
+        caixa.add(topo)
+        itens = klipper("getClipboardHistoryMenu")[0][:10]
+        for texto in itens:
+            r = Gtk.Label(label=" ".join(texto.split())[:200], xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=48)
+            b = Gtk.Button()
+            b.add(r)
+            b.get_style_context().add_class("cp-item")
+            b.connect("clicked", self.usar, texto)
+            caixa.add(b)
+        if itens:
+            limpar = Gtk.Button(label="Limpar")
+            limpar.connect("clicked", lambda _b: (klipper("clearClipboardHistory"), self.close()))
+            topo.pack_end(limpar, False, False, 0)
+        else:
+            nota = Gtk.Label(label="Nada foi copiado ainda.", xalign=0)
+            nota.get_style_context().add_class("cp-nota")
+            caixa.add(nota)
+        V.janela(self, caixa, "Copiados", "edit-paste", "cp")
+        self.connect("key-press-event", lambda _j, e: self.close() if e.keyval == Gdk.KEY_Escape else None)
+        self.connect("focus-out-event", lambda *_: self.close())
+        self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+
+    def usar(self, _b, texto):
+        klipper("setClipboardContents", GLib.Variant("(s)", (texto,)))
+        self.close()
+
+
+if __name__ == "__main__":
+    if not Gtk.init_check()[0]:
+        sys.exit("sem tela disponível")
+    GLib.set_prgname("gurim-desktop-copiados")
+    Lista()
+    Gtk.main()

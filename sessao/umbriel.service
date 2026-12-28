@@ -8,6 +8,10 @@ PartOf=umbriel-session.target
 Before=umbriel-session.target graphical-session.target
 
 [Service]
+# Nome da sessão. O "KDE" no fim mantém os apps no mesmo cofre de senhas que usam no Plasma.
+Environment=GURIM_DESKTOP_NAMES=Gurim:KDE GURIM_SESSION_NAME=gurim
 Type=notify
 Slice=session.slice
+ExecStartPre=-/usr/lib/gurim-desktop/sem-plasma ligar
+ExecStopPost=-/usr/lib/gurim-desktop/sem-plasma desligar
 ExecStart=/usr/lib/gurim-desktop/bin/umbriel -c %t/gurim-desktop/umbriel.toml

@@ -2,13 +2,14 @@
 """Lê telas, teclado e cursor já escolhidos no Plasma e gera a configuração desta sessão.
 
 Só leitura: nada é gravado nos arquivos do usuário. O resultado fica em $XDG_RUNTIME_DIR e some ao sair.
-`--fundo` mostra o papel de parede em uso no Plasma; `--imagem` só diz qual é.
+`--fundo` mostra o papel de parede em uso; `--imagem` só diz qual é.
 """
 import configparser, glob, json, os, re, subprocess, sys
 
 BASE = "/usr/share/gurim-desktop/umbriel.toml"
 UMBRIEL = "/usr/lib/gurim-desktop/bin/umbriel"
 FUNDO = "/usr/share/wallpapers/Gurim-MataAtlantica"
+VIDRO = r"org.kde.dolphin\ndolphin\norg.kde.konsole\nkonsole\norg.kde.kate\nkate\norg.kde.ark\nark\norg.kde.gwenview\ngwenview\norg.kde.okular\nokular"
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 GIRO = {"Rotated90": "90", "Rotated180": "180", "Rotated270": "270", "Flipped": "flipped",
         "Flipped90": "flipped-90", "Flipped180": "flipped-180", "Flipped270": "flipped-270"}
@@ -89,6 +90,97 @@ def cursor():
     return linhas + [f'XCURSOR_SIZE = "{int(tam) if tam.isdigit() else 24}"', ""]
 
 
+# Ação do KWin -> a mesma no compositor.
+ACOES = {
+    "Overview": "overview-toggle", "Grid View": "overview-toggle", "Expose": "overview-toggle spread", "ExposeAll": "overview-toggle spread",
+    "Show Desktop": "workspace-toggle-show-desktop", "Window Close": "window-close", "Kill Window": "window-kill",
+    "Window Maximize": "window-toggle-maximize", "Window Minimize": "window-minimize", "Window Fullscreen": "window-toggle-fullscreen",
+    "Window Quick Tile Left": "window-set-region left", "Window Quick Tile Right": "window-set-region right",
+    "Window Quick Tile Top": "window-set-region top", "Window Quick Tile Bottom": "window-set-region bottom",
+    "Window Quick Tile Top Left": "window-set-region top_left", "Window Quick Tile Top Right": "window-set-region top_right",
+    "Window Quick Tile Bottom Left": "window-set-region bottom_left", "Window Quick Tile Bottom Right": "window-set-region bottom_right",
+    "Window Above Other Windows": "window-toggle-pinned", "Window Move Center": "window-center",
+    "Walk Through Windows": "window-focus-next", "Walk Through Windows (Reverse)": "window-focus-previous",
+    "Switch Window Left": "window-focus-left", "Switch Window Right": "window-focus-right", "Switch Window Up": "window-focus-up",
+    "Switch Window Down": "window-focus-down", "Switch to Next Desktop": "workspace-next", "Switch to Previous Desktop": "workspace-previous",
+    "Switch One Desktop to the Right": "workspace-next", "Switch One Desktop to the Left": "workspace-previous",
+    "Window One Desktop to the Right": "window-move-to-workspace-next", "Window One Desktop to the Left": "window-move-to-workspace-previous",
+    "Window to Next Desktop": "window-move-to-workspace-next", "Window to Previous Desktop": "window-move-to-workspace-previous",
+    "Window to Next Screen": "window-move-to-output-next", "Window to Previous Screen": "window-move-to-output-previous",
+    **{f"Switch to Desktop {n}": f"workspace-switch --index {n}" for n in range(1, 21)},
+    **{f"Window to Desktop {n}": f"window-move-to-workspace --index {n}" for n in range(1, 21)},
+}
+BLOQUEAR, SAIR = "spawn /usr/lib/gurim-desktop/bloquear", "spawn /usr/lib/gurim-desktop/sair tudo"
+OUTRAS = {("plasmashell", "show-on-mouse-pos"): "spawn /usr/lib/gurim-desktop/copiados", ("ksmserver", "Lock Session"): BLOQUEAR, ("ksmserver", "Log Out"): SAIR, ("org_kde_powerdevil", "Sleep"): "spawn systemctl suspend",
+          ("org_kde_powerdevil", "Hibernate"): "spawn systemctl hibernate", ("org_kde_powerdevil", "PowerOff"): SAIR,
+          ("KDE Keyboard Layout Switcher", "Switch to Next Keyboard Layout"): "keyboard-layout-next"}
+# As teclas de som ficam com o umbriel.toml. O resto do Plasma não existe nesta sessão.
+FORA = {"kmix", "plasmashell", "ActivityManager", "kaccess", "org_kde_powerdevil", "ksmserver", "KDE Keyboard Layout Switcher"}
+TECLAS = {"Meta": "Mod", "PgUp": "Page_Up", "PgDown": "Page_Down", "Esc": "Escape", "Del": "Delete", "Ins": "Insert", "Space": "space", "+": "plus",
+          "-": "minus", "=": "equal", "`": "grave", "~": "asciitilde", ",": "comma", ".": "period", "/": "slash", ";": "semicolon", "'": "apostrophe",
+          "[": "bracketleft", "]": "bracketright", "\\": "backslash", "Media Play": "XF86AudioPlay", "Media Next": "XF86AudioNext",
+          "Media Previous": "XF86AudioPrev", "Media Stop": "XF86AudioStop", "Media Pause": "XF86AudioPause", "Screensaver": "XF86ScreenSaver",
+          "Sleep": "XF86Sleep", "Hibernate": "XF86Hibernate", "Power Off": "XF86PowerOff", "Calculator": "XF86Calculator"}
+
+
+def tecla(texto):
+    """'Meta+Shift+PgUp' -> 'Mod+Shift+Page_Up'; None se não der para traduzir."""
+    partes = texto[:-1].split("+")[:-1] + ["+"] if texto.endswith("++") else texto.split("+")
+    partes = [TECLAS.get(p, p) for p in partes]
+    return "+".join(partes) if partes[-1] and all(re.fullmatch(r"\w+", p) for p in partes) else None
+
+
+def atalhos():
+    """Os atalhos que a pessoa já usa no Plasma. Só leitura; um por um, para um estranho não derrubar os outros."""
+    c = ini("kglobalshortcutsrc")
+    achados = {}
+    for s in c.sections():
+        for nome, valor in c.items(s):
+            if nome.startswith("_k_") or not re.fullmatch(r"[\w .()+-]{1,120}", nome):
+                continue
+            if s == "kwin":
+                feito = ACOES.get(nome) or ("spawn busctl --user call org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component invokeShortcut s 'Edit Tiles'"
+                                            if nome == "Edit Tiles" else None)
+            elif s in FORA:
+                feito = OUTRAS.get((s, nome))
+            elif s.startswith("services]["):
+                app = s[len("services]["):]
+                feito = f"spawn gtk-launch {app}" if nome == "_launch" and re.fullmatch(r"[\w.-]+", app) else None
+            else:  # o app registrou o atalho: a ponte avisa a ele
+                feito = f"spawn busctl --user call org.kde.kglobalaccel /component/{re.sub(r'[^A-Za-z0-9]', '_', s)} org.kde.kglobalaccel.Component invokeShortcut s '{nome}'"
+            if feito:
+                for t in re.split(r"\\t|\t", valor.split(",")[0]):
+                    k = tecla(t) if t and t != "none" else None
+                    if k:
+                        achados.setdefault(k, feito)
+    # Meta sozinho é do GurimPad e já está no umbriel.toml.
+    achados.pop("Mod", None)
+    return ["[keybinds]"] + [f"{json.dumps(k)} = {{ action = {json.dumps(a)}, repeat = false }}" for k, a in achados.items()] + [""] if achados else []
+
+
+def modo():
+    try:
+        with open(os.path.join(CONF, "gurim-desktop/modo"), encoding="utf-8") as f:
+            return ["[layout]", 'mode = "dwindle"', ""] if f.read().strip() == "tile" else []
+    except OSError:
+        return []
+
+
+def vidro():
+    """Os programas que o Plasma deixa em vidro mesmo sem pedirem; no acabamento opaco, nenhum."""
+    try:
+        with open(os.path.join(CONF, "gurim/acabamento"), encoding="utf-8") as f:
+            opaco = f.read().strip() == "opaco"
+    except OSError:
+        opaco = False
+    if opaco:
+        return ["[appearance.blur]", "enabled = false", ""]
+    lista = ini("kwinrc").get("Effect-better-blur-dx", "WindowClasses", fallback="") or VIDRO
+    nomes = [n.strip() for n in lista.replace("\\n", "\n").split("\n") if n.strip()]
+    return ["[[window_rule]]", "match.app_id = " + json.dumps(["^" + re.escape(n).replace("\\-", "-") + "$" for n in nomes]), "blur = true",
+            "blur_client_requests = false  # a janela inteira, como o Better Blur faz", ""]
+
+
 def imagem(caminho):
     """Aceita um arquivo ou um pacote de papel de parede; do pacote, usa a maior imagem."""
     caminho = re.sub(r"^file://", "", caminho)
@@ -102,6 +194,14 @@ def imagem(caminho):
 
 
 def papel():
+    """O escolhido no Gurim Desktop. Só quem nunca escolheu herda, uma vez, o que já usava no Plasma."""
+    try:
+        with open(os.path.join(CONF, "gurim-desktop/papel"), encoding="utf-8") as f:
+            for linha in sorted(f.read().splitlines(), key=lambda l: "\t" in l):
+                if linha and imagem(linha.split("\t")[-1]):
+                    return imagem(linha.split("\t")[-1])
+    except (OSError, UnicodeDecodeError):
+        pass
     c = ini("plasma-org.kde.plasma.desktop-appletsrc")
     achados = []
     for s in c.sections():
@@ -134,7 +234,7 @@ def main():
     # Um pedaço ilegível ou recusado fica de fora sem derrubar os outros nem a sessão.
     certo = ["[include]", f"files = [{json.dumps(BASE)}]", ""]
     pessoal = ["[include.optional]", f'files = [{json.dumps(os.path.join(CONF, "gurim-desktop/umbriel.toml"))}]', ""]
-    for nome, parte in (("arquivo do usuário", lambda: pessoal), ("telas", telas), ("teclado", teclado), ("cursor", cursor)):
+    for nome, parte in (("arquivo do usuário", lambda: pessoal), ("telas", telas), ("teclado", teclado), ("cursor", cursor), ("vidro", vidro), ("modo", modo)):
         try:
             if aceita(certo + parte()):
                 certo += parte()
@@ -142,6 +242,20 @@ def main():
                 print(f"gurim-desktop: {nome}: recusado, fica de fora", file=sys.stderr)
         except Exception as e:
             print(f"gurim-desktop: {nome}: {e!r}", file=sys.stderr)
+    # Os atalhos entram um a um: um só recusado não pode levar os outros.
+    try:
+        linhas = atalhos()
+        if linhas and not aceita(certo + linhas):
+            boas = linhas[:1]
+            for linha in linhas[1:-1]:
+                if aceita(certo + boas + [linha]):
+                    boas.append(linha)
+                else:
+                    print("gurim-desktop: atalho recusado:", linha, file=sys.stderr)
+            linhas = boas
+        certo += linhas
+    except Exception as e:
+        print(f"gurim-desktop: atalhos: {e!r}", file=sys.stderr)
     aceita(certo)
 
 

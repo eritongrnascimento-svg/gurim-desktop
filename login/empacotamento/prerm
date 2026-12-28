@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# Sem o tema, o SDDM cairia na tela básica: volta à de antes ao remover. Numa atualização, fica como está.
+if [ "$1" = remove ]; then
+  rm -f /etc/sddm.conf.d/zz-gurim-login.conf /var/lib/gurim-login/prova
+  if [ -d /run/systemd/system ]; then systemctl disable --now gurim-login.socket gurim-login-prova.service gurim-login-confirma.service || true; fi
+fi

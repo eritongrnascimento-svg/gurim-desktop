@@ -1,0 +1,442 @@
+#!/usr/bin/python3
+"""Pedido de senha de administrador do Gurim Desktop: o agente que o polkit chama quando um programa precisa de autorização.
+
+A senha vai direto do campo para o ajudante do próprio polkit, que é quem confere. Aqui ela não é gravada nem registrada.
+Só o polkit pode abrir esta janela. Se o agente falhar, o systemd põe no lugar o polkit-gnome (gurim-desktop-senha-reserva).
+"""
+import os, pwd, re, socket, sys
+sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/gurim"]
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+gi.require_version("Polkit", "1.0")
+gi.require_version("PolkitAgent", "1.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell as Camada, Pango, Polkit, PolkitAgent  # noqa: E402
+import visual as V  # noqa: E402
+
+PK, OBJETO = "org.freedesktop.PolicyKit1", "/cloud/gurimos/PedirSenha"
+CANCELADO, FALHOU = PK + ".Error.Cancelled", PK + ".Error.Failed"
+TENTATIVAS, FILA = 3, 20
+XML = """<node><interface name="org.freedesktop.PolicyKit1.AuthenticationAgent">
+<method name="BeginAuthentication"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>
+<arg type="a{ss}" direction="in"/><arg type="s" direction="in"/><arg type="a(sa{sv})" direction="in"/></method>
+<method name="CancelAuthentication"><arg type="s" direction="in"/></method></interface></node>"""
+CSS = """
+window.ps { background: rgba(4, 9, 22, .56); }
+.ps-cartao { background: %s; border: 1px solid @m_linha2; border-top: 2px solid @m_destaque; border-radius: 8px; padding: 28px 32px 24px; }
+.ps-titulo { font-size: 21px; font-weight: 700; color: @m_texto; }
+.ps-nota { color: @m_suave; }
+.ps-erro { color: @m_perigo; }
+.ps-det { background: @m_card; border: 1px solid @m_linha; border-radius: 4px; padding: 9px 12px; }
+.ps-det label { font-family: "IBM Plex Mono", "JetBrains Mono", monospace; font-size: 11px; color: @m_suave; }
+.ps-cartao entry { min-height: 42px; padding: 0 12px; border-radius: 4px; border: 1px solid @m_destaque; background: @m_campo; background-image: none; color: @m_texto; box-shadow: none; }
+.ps-cartao entry image { color: @m_suave; }
+.ps-cartao button.ps-b { min-height: 24px; padding: 6px 18px; border-radius: 4px; border: 1px solid @m_linha2; background: none; color: @m_texto; box-shadow: none; text-shadow: none; }
+.ps-cartao button.ps-b:hover, .ps-cartao button.ps-b:focus { background: @m_card2; }
+.ps-cartao button.ps-forte { background: @m_destaque; border-color: @m_destaque; color: @m_sobre_destaque; font-weight: 600; }
+.ps-cartao button.ps-forte label { color: @m_sobre_destaque; }
+.ps-cartao button.ps-forte:hover, .ps-cartao button.ps-forte:focus { background: mix(@m_destaque, white, .14); }
+.ps-cartao button:disabled { opacity: .5; }
+"""
+
+
+def avisar(estado):
+    """Conta ao systemd que está pronto ou vivo."""
+    onde = os.environ.get("NOTIFY_SOCKET")
+    if onde:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+                s.sendto(estado.encode(), "\0" + onde[1:] if onde[0] == "@" else onde)
+        except OSError:
+            pass
+
+
+def limpo(t, maior=300):
+    """Texto vindo de fora: sem quebras nem caracteres invisíveis que troquem a ordem das letras."""
+    t = "".join(c if c.isprintable() else " " for c in str(t))
+    t = re.sub(r"\s+", " ", t).strip()
+    return t if len(t) <= maior else t[:maior - 1] + "…"
+
+
+def nota(t, classe="ps-nota", **k):
+    r = Gtk.Label(label=t, xalign=0, **k)
+    r.get_style_context().add_class(classe)
+    return r
+
+
+def ha_icone(nome, tamanho=16):
+    """O GTK derruba o programa inteiro quando um ícone não abre: aqui, sem ícone, o pedido aparece do mesmo jeito."""
+    try:
+        return bool(nome) and "/" not in nome and Gtk.IconTheme.get_default().load_icon(nome, tamanho, 0) is not None
+    except GLib.Error:
+        return False
+
+
+def fundo():
+    try:
+        return V.AP.fundo_em_uso()
+    except Exception:
+        return "solido"
+
+
+class Pedido:
+    def __init__(self, acao, mensagem, icone, detalhes, cookie, pessoas, resposta):
+        self.acao, self.mensagem, self.icone, self.cookie, self.resposta = limpo(acao, 90), limpo(traduzir(mensagem)), icone, cookie, resposta
+        self.detalhes, self.pessoas = detalhes, []
+        for tipo, d in pessoas:
+            if tipo == "unix-user" and isinstance(d.get("uid"), int):
+                try:
+                    p = pwd.getpwuid(d["uid"])
+                    self.pessoas.append((d["uid"], limpo(p.pw_gecos.split(",")[0] or p.pw_name, 60)))
+                except KeyError:
+                    pass
+        # A própria pessoa primeiro; o root só entra se não houver mais ninguém.
+        self.pessoas.sort(key=lambda p: p[0] != os.getuid())
+        self.pessoas = [p for p in self.pessoas if p[0]] or self.pessoas
+
+    def processo(self, qual):
+        """(programa, argumentos) de um processo que o polkit citou. Só para mostrar: quem decide é o polkit."""
+        try:
+            pid = int(self.detalhes.get(qual, ""))
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                args = [x.decode(errors="replace") for x in f.read(4096).rstrip(b"\0").split(b"\0")]
+            try:
+                nome = os.path.basename(os.readlink(f"/proc/{pid}/exe"))
+            except OSError:  # programa de outro dono, como o pkexec
+                with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as f:
+                    nome = f.read().strip()
+            return nome, args
+        except (OSError, ValueError):
+            return "", []
+
+    def quem(self):
+        nome, args = self.processo("polkit.subject-pid")
+        if not nome:
+            nome, args = self.processo("polkit.caller-pid")
+        if re.match(r"(python|bash|dash|sh|perl)", nome) and len(args) > 1 and args[1].startswith("/"):
+            nome = os.path.basename(args[1])  # o nome do programa, não o da linguagem
+        return limpo(nome, 60)
+
+    def comando(self):
+        nome, args = self.processo("polkit.caller-pid")
+        if nome != "pkexec":
+            return ""
+        args = args[1:]
+        while args and args[0].startswith("-"):
+            args = args[2 if args[0] == "--user" else 1:]
+        return limpo(" ".join(args), 400)
+
+    def responder(self, erro=None, texto=""):
+        r, self.resposta = self.resposta, None
+        if r:
+            r.return_dbus_error(erro, texto) if erro else r.return_value(None)
+
+
+class Tela(Gtk.Window):
+    """O cartão de um pedido, por cima de tudo, com o resto escurecido."""
+    def __init__(self, pedido, acabou):
+        super().__init__(title="Pedido de senha", decorated=False)
+        self.p, self.acabou, self.sessao, self.espera, self.erros, self.fim = pedido, acabou, None, None, 0, False
+        self.get_style_context().add_class("ps")
+        self.set_app_paintable(False)
+        v = self.get_screen().get_rgba_visual()
+        if v:
+            self.set_visual(v)
+        if Camada.is_supported():
+            Camada.init_for_window(self)
+            Camada.set_namespace(self, "gurim-pedir-senha")
+            Camada.set_layer(self, Camada.Layer.OVERLAY)
+            for lado in (Camada.Edge.TOP, Camada.Edge.BOTTOM, Camada.Edge.LEFT, Camada.Edge.RIGHT):
+                Camada.set_anchor(self, lado, True)
+            Camada.set_exclusive_zone(self, -1)
+            Camada.set_keyboard_mode(self, Camada.KeyboardMode.EXCLUSIVE)
+        else:
+            self.fullscreen()
+        inteiro = Gtk.Box()
+        c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True, vexpand=True)
+        c.get_style_context().add_class("ps-cartao")
+        c.set_size_request(520, -1)
+        topo = Gtk.Box(spacing=16)
+        icone = next((n for n in (pedido.icone, "gurim-seguranca", "security-high", "dialog-password") if ha_icone(n, 54)), None)
+        if icone:
+            topo.add(Gtk.Image(icon_name=icone, pixel_size=54, valign=Gtk.Align.START))
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
+        t.add(nota("É preciso a sua senha", "ps-titulo"))
+        t.add(nota(pedido.mensagem or "Um programa quer mudar algo no sistema.", wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=44, width_chars=30, lines=5, ellipsize=Pango.EllipsizeMode.END))
+        topo.pack_start(t, True, True, 0)
+        c.add(topo)
+        self.uid = pedido.pessoas[0][0]
+        if len(pedido.pessoas) > 1:
+            linha = Gtk.Box(spacing=12)
+            linha.add(nota("Autorizar como"))
+            linha.pack_end(V.Escolha(pedido.pessoas, self.uid, self.trocar), False, False, 0)
+            c.add(linha)
+        self.campo = Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD, placeholder_text="Senha", margin_top=8, activates_default=False, max_length=512)
+        self.olho = ha_icone("view-reveal-symbolic") and ha_icone("view-conceal-symbolic")
+        self.mostrar(False)
+        self.campo.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, "Mostrar ou esconder a senha")
+        self.campo.connect("icon-press", lambda e, _p, _v: self.mostrar(not e.get_visibility()))
+        c.add(self.campo)
+        self.recado = nota(" ", wrap=True, max_width_chars=52, lines=2, ellipsize=Pango.EllipsizeMode.END)
+        c.add(self.recado)
+        det = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        det.get_style_context().add_class("ps-det")
+        det.add(nota(pedido.acao, "ps-mono", ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=60))
+        for rot, x in (("Pedido por ", pedido.quem()), ("Vai rodar ", pedido.comando())):
+            if x:
+                det.add(nota(rot + x, "ps-mono", wrap=True, wrap_mode=Pango.WrapMode.CHAR, max_width_chars=60, lines=3, ellipsize=Pango.EllipsizeMode.END, selectable=False))
+        c.add(det)
+        pe = Gtk.Box(spacing=10, margin_top=8)
+        self.ok, nao = Gtk.Button(label="Autorizar"), Gtk.Button(label="Cancelar")
+        for b, f in ((self.ok, self.autorizar), (nao, self.cancelar)):
+            b.get_style_context().add_class("ps-b")
+            b.connect("clicked", lambda _b, f=f: f())
+            pe.pack_end(b, False, False, 0)
+        self.ok.get_style_context().add_class("ps-forte")
+        c.add(pe)
+        inteiro.add(c)
+        self.add(inteiro)
+        self.connect("key-press-event", self.tecla)
+        self.connect("delete-event", lambda *_: self.cancelar() or True)
+        self.mapa = Gdk.Keymap.get_for_display(Gdk.Display.get_default())
+        self.sinal = self.mapa.connect("state-changed", lambda *_: self.maiusculas())
+        self.show_all()
+        if fundo() == "vidro":
+            try:
+                import gurim_desfoque
+                gurim_desfoque.ligar(self, 0)
+            except Exception:
+                pass
+        self.campo.grab_focus()
+        self.maiusculas()
+        self.comecar()
+
+    def tecla(self, _w, e):
+        if e.keyval == Gdk.KEY_Escape:
+            self.cancelar()
+            return True
+        # Tratado aqui, e não no campo, para valer também quando o mapa do teclado muda com a janela aberta.
+        if e.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter) and self.get_focus() is self.campo:
+            self.autorizar()
+            return True
+        return False
+
+    def mostrar(self, sim):
+        self.campo.set_visibility(sim)
+        if self.olho:
+            self.campo.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, "view-conceal-symbolic" if sim else "view-reveal-symbolic")
+
+    def dizer(self, texto, erro=False):
+        self.recado.set_text(limpo(texto) or " ")
+        e = self.recado.get_style_context()
+        (e.add_class if erro else e.remove_class)("ps-erro")
+
+    def maiusculas(self):
+        ligado = self.mapa.get_caps_lock_state()
+        if ligado and not self.recado.get_text().strip():
+            self.dizer("A tecla Caps Lock está ligada.")
+        elif not ligado and "Caps Lock" in self.recado.get_text():
+            self.dizer("")
+
+    # ---- conversa com o ajudante do polkit ----
+    def comecar(self):
+        """Uma sessão por tentativa: o polkit encerra cada uma com certo ou errado."""
+        self.espera, self.enviou = None, False
+        s = self.sessao = PolkitAgent.Session.new(Polkit.UnixUser.new(self.uid), self.p.cookie)
+        s.connect("request", lambda s, t, eco: s is self.sessao and self.perguntou(t, eco))
+        s.connect("show-error", lambda s, t: s is self.sessao and self.dizer(traduzir(t), True))
+        s.connect("show-info", lambda s, t: s is self.sessao and self.dizer(traduzir(t)))
+        s.connect("completed", lambda s, certo: s is self.sessao and self.completou(certo))
+        s.initiate()
+
+    def perguntou(self, texto, eco):
+        senha = not eco and re.match(r"(?i)\s*(password|senha)", texto)
+        self.campo.set_placeholder_text("Senha" if senha else limpo(texto.rstrip(": "), 60))
+        self.mostrar(bool(eco))
+        self.espera = True
+        self.livre(True)
+
+    def livre(self, sim):
+        self.campo.set_sensitive(sim)
+        self.ok.set_sensitive(sim)
+        if sim:
+            self.campo.grab_focus()
+
+    def autorizar(self):
+        if not self.espera or self.fim:
+            return
+        if not self.campo.get_text():
+            return self.dizer("Digite a sua senha.", True)
+        self.espera, self.enviou = None, True
+        senha = self.campo.get_text()
+        self.campo.set_text("")
+        self.livre(False)
+        self.dizer("Conferindo…")
+        self.sessao.response(senha)
+
+    def completou(self, certo):
+        self.sessao = None
+        if certo:
+            return self.fechar()
+        self.erros += 1
+        if not self.enviou:  # acabou sem a pessoa digitar: o defeito é do sistema (ou a conta está travada), não da senha
+            return self.desistir(self.recado.get_text().strip() if self.recado.get_style_context().has_class("ps-erro") and self.erros == 1
+                                 else "O sistema não conseguiu conferir a senha. Nada foi mudado.", "não deu para conferir a senha")
+        if self.erros >= TENTATIVAS:
+            return self.desistir("Senha errada três vezes. Nada foi mudado.", "senha errada")
+        resta = TENTATIVAS - self.erros
+        self.dizer(f"Não conferiu. {'Resta 1 tentativa' if resta == 1 else f'Restam {resta} tentativas'}.", True)
+        self.comecar()
+        return None
+
+    def desistir(self, recado, motivo):
+        self.dizer(recado, True)
+        self.livre(False)
+        self.fim = True
+        GLib.timeout_add(2500, lambda: self.fechar(FALHOU, motivo) and False)
+
+    def trocar(self, uid):
+        self.uid = uid
+        self.parar()
+        self.campo.set_text("")
+        self.dizer("")
+        self.comecar()
+
+    def parar(self):
+        s, self.sessao = self.sessao, None
+        if s:
+            s.cancel()
+
+    def cancelar(self):
+        self.fechar(CANCELADO, "cancelado pela pessoa")
+
+    def fechar(self, erro=None, texto=""):
+        if self.p is None:
+            return
+        self.fim = True
+        self.parar()
+        self.campo.set_text("")
+        self.mapa.disconnect(self.sinal)
+        p, self.p = self.p, None
+        self.destroy()
+        self.acabou(p, erro, texto)
+
+
+def traduzir(t):
+    """Mensagens do PAM e do pkexec que chegam em inglês: as conhecidas viram português, as outras aparecem como vieram."""
+    for padrao, pt in ((r"^Authentication is (needed|required) to run ", "Um programa quer fazer uma mudança como administrador."), (r"setuid|polkit-agent-helper", "O sistema não conseguiu conferir a senha. Nada foi mudado."), (r"(place|swipe|scan).*(finger|fingerprint)", "Encoste o dedo no leitor ou digite a senha."), (r"fail.*fingerprint|not recogni", "A digital não foi reconhecida."),
+                       (r"account.*(locked|temporarily)", "Conta travada por erros demais. Espere alguns minutos."), (r"timed out", "O tempo acabou.")):
+        if re.search(padrao, t, re.I):
+            return pt
+    return t
+
+
+class Agente:
+    def __init__(self, laco):
+        self.laco, self.dono, self.fila, self.tela, self.codigo = laco, None, [], None, 0
+        self.con = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        self.con.connect("closed", lambda *_: self.sair(1, "perdi a ligação com o sistema"))
+        self.con.register_object(OBJETO, Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], self.chamada, None, None)
+        try:
+            self.sujeito = Polkit.UnixSession.new_for_process_sync(os.getpid(), None).get_session_id()
+        except (GLib.Error, AttributeError):
+            self.sujeito = None
+        self.sujeito = self.sujeito or os.environ.get("XDG_SESSION_ID")
+        if not self.sujeito:
+            sys.exit("sem sessão para atender")
+        Gio.bus_watch_name_on_connection(self.con, PK, Gio.BusNameWatcherFlags.AUTO_START, self.chegou, self.sumiu)
+
+    def sair(self, codigo, texto):
+        print("pedir-senha:", texto, file=sys.stderr)
+        self.codigo = codigo
+        self.laco.quit()
+
+    def chegou(self, _c, _n, dono):
+        """O polkit apareceu ou foi reiniciado: registra de novo."""
+        self.dono = dono
+        lingua = os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "pt_BR.UTF-8"
+        self.con.call(dono, "/org/freedesktop/PolicyKit1/Authority", PK + ".Authority", "RegisterAuthenticationAgent",
+                      GLib.Variant("((sa{sv})ss)", (("unix-session", {"session-id": GLib.Variant("s", self.sujeito)}), lingua, OBJETO)),
+                      None, Gio.DBusCallFlags.NONE, 10000, None, self.registrou)
+
+    def registrou(self, con, r):
+        try:
+            con.call_finish(r)
+        except GLib.Error as e:
+            return self.sair(1, "o polkit não aceitou este agente: " + e.message)
+        avisar("READY=1")
+        return None
+
+    def sumiu(self, *_):
+        self.dono = None
+        for p in self.fila:
+            p.responder(CANCELADO, "o polkit saiu")
+        self.fila = []
+        if self.tela:
+            self.tela.fechar(CANCELADO, "o polkit saiu")
+
+    def chamada(self, _con, de, _cam, _ifc, metodo, args, resposta):
+        if not self.dono or de != self.dono:  # qualquer outro programa que tente abrir esta janela
+            return resposta.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Só o polkit pode pedir a senha.")
+        a = args.unpack()
+        if metodo == "CancelAuthentication":
+            for p in [p for p in self.fila if p.cookie == a[0]]:
+                self.fila.remove(p)
+                p.responder(CANCELADO, "o programa desistiu")
+            if self.tela and self.tela.p and self.tela.p.cookie == a[0]:
+                self.tela.fechar(CANCELADO, "o programa desistiu")
+            return resposta.return_value(None)
+        p = Pedido(*a, resposta)
+        if not p.pessoas:
+            return p.responder(FALHOU, "nenhuma pessoa pode autorizar")
+        if len(self.fila) >= FILA:
+            return p.responder(CANCELADO, "pedidos demais")
+        self.fila.append(p)
+        return self.proximo()
+
+    def proximo(self):
+        if self.tela or not self.fila:
+            return
+        p = self.fila.pop(0)
+        try:
+            self.tela = Tela(p, self.acabou)
+        except Exception as e:  # sem janela não há como autorizar: responde e deixa a reserva assumir
+            p.responder(FALHOU, "a janela não abriu")
+            self.sair(1, f"a janela não abriu: {e!r}")
+
+    def acabou(self, p, erro, texto):
+        p.responder(erro, texto)
+        self.tela = None
+        GLib.idle_add(lambda: self.proximo() and False)
+
+
+def main():
+    if not Gtk.init_check()[0]:
+        sys.exit("sem tela disponível")
+    GLib.set_prgname("gurim-desktop-senha")
+    cartao = {"vidro": "alpha(@m_opaco, .87)", "translucido": "alpha(@m_opaco, .96)"}
+    V.ligar()
+    estilo = Gtk.CssProvider()
+
+    def pintar(*_):
+        estilo.load_from_data((CSS % cartao.get(fundo(), "@m_opaco")).encode())
+    pintar()
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), estilo, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 3)
+    V.M.ao_mudar(pintar)
+    try:
+        V.AP.ao_mudar_fundo(pintar)
+        V.AP.ligar_moldura()
+    except Exception:
+        pass
+    laco = GLib.MainLoop()
+    a = Agente(laco)
+    if os.environ.get("WATCHDOG_USEC", "").isdigit():
+        GLib.timeout_add(max(1000, int(os.environ["WATCHDOG_USEC"]) // 3000), lambda: avisar("WATCHDOG=1") or True)
+    laco.run()
+    a.sumiu()
+    sys.exit(a.codigo)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,5 +1,5 @@
 [Unit]
-Description=Papel de parede do Gurim Desktop
+Description=Papel de parede de reserva do Gurim Desktop, se a área de trabalho não abrir
 PartOf=graphical-session.target
 After=umbriel.service
 

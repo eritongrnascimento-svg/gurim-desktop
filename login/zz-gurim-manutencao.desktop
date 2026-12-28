@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Manutenção
+Comment=Menu para consertar o sistema: login antigo, terminal, reiniciar
+Exec=/usr/lib/gurim-login/gurim-manutencao
+Type=Application
+DesktopNames=Gurim-Manutencao

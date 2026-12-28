@@ -1,0 +1,18 @@
+[Unit]
+Description=Área de trabalho do Gurim Desktop: papel de parede, ícones e menu
+PartOf=graphical-session.target
+After=umbriel.service gurim-desktop-ponte.service
+Before=ilha.service
+# Se ela não abrir de jeito nenhum, fica ao menos o papel de parede.
+StartLimitIntervalSec=30
+StartLimitBurst=5
+OnFailure=gurim-desktop-fundo.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 -s /usr/lib/gurim-desktop/mesa
+Restart=always
+RestartSec=1
+# Os programas abertos por ela continuam se ela reiniciar.
+KillMode=process
+Slice=session.slice

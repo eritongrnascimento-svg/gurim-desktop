@@ -1,0 +1,162 @@
+#!/usr/bin/python3 -I
+"""Avisos da sessão: app que não responde e tela conectada.
+
+Uso: avisos travado NOME SEGUNDOS | avisos telas NOVA OUTRA. Só pergunta: escreve a resposta na saída, uma palavra por linha, e quem
+age é a ponte. Fechado sem resposta, a ponte deixa tudo como estava.
+"""
+import os, sys
+sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/gurim"]
+import visual as V  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+
+VOLTA, DESISTE = 15, 60
+CSS = """
+window.gurim-avisos, .gurim-avisos headerbar { background: @m_opaco; background-image: none; }
+.gurim-avisos headerbar { border: none; box-shadow: none; }
+.av-titulo { font-size: 19px; font-weight: 700; color: @m_texto; }
+.av-texto { color: @m_suave; }
+button.av-tela { background: @m_card; background-image: none; border: 1px solid @m_linha; border-radius: 4px; padding: 26px 6px; box-shadow: none; color: @m_texto; text-shadow: none; }
+button.av-tela:hover, button.av-tela:focus { background: @m_card2; }
+button.av-tela.av-atual { border-top: 2px solid @m_destaque; }
+button.av-tela label { font-weight: 600; }
+"""
+
+
+def dizer(palavra):
+    try:
+        print(palavra, flush=True)
+    except OSError:  # a ponte saiu: ninguém mais para ouvir
+        Gtk.main_quit()
+
+
+class Aviso(Gtk.Window):
+    """Uma caixa sem barra, no vidro, translúcido ou opaco que a pessoa escolheu."""
+    def __init__(self, titulo, largura):
+        super().__init__(title=titulo, resizable=False, window_position=Gtk.WindowPosition.CENTER)
+        V.ligar(CSS)
+        self.caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=28)
+        self.caixa.set_size_request(largura, -1)
+        barra = V.janela(self, self.caixa, titulo, "dialog-information", "gurim-avisos")
+        barra.set_no_show_all(True)
+        barra.hide()
+        self.set_title(titulo)
+        self.connect("destroy", Gtk.main_quit)
+        ponte = os.getppid()
+        GLib.timeout_add_seconds(1, lambda: os.getppid() == ponte or self.destroy())  # sem a ponte, ninguém cumpre a resposta
+
+    def trocar(self, titulo, texto, meio, botoes):
+        """botoes: [(nome, o que faz, principal)], do menos ao mais indicado. O último recebe o foco."""
+        for w in self.caixa.get_children():
+            w.destroy()
+        t = Gtk.Label(label=titulo, xalign=0, wrap=True, max_width_chars=60)
+        t.get_style_context().add_class("av-titulo")
+        self.texto = Gtk.Label(label=texto, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=60)
+        self.texto.get_style_context().add_class("av-texto")
+        self.caixa.add(t)
+        self.caixa.add(self.texto)
+        if meio:
+            self.caixa.add(meio)
+        pe = Gtk.Box(spacing=10, halign=Gtk.Align.END, margin_top=20)
+        for nome, f, classe in botoes:
+            b = Gtk.Button(label=nome)
+            if classe:
+                b.get_style_context().add_class(classe)
+            b.connect("clicked", lambda _b, f=f: f())
+            pe.add(b)
+        if botoes:
+            self.caixa.add(pe)
+        self.caixa.show_all()
+        self.texto.set_visible(bool(texto))
+        if botoes:
+            b.grab_focus()
+
+
+class Travado(Aviso):
+    def __init__(self, nome, segundos):
+        super().__init__("O app não está respondendo", 440)
+        self.nome, self.ha = nome, segundos
+        self.trocar("O app não está respondendo", " ", None, [("Fechar à força", lambda: self.fim("fechar"), "destructive-action"), ("Esperar", lambda: self.fim("esperar"), "suggested-action")])
+        self.contar()
+        GLib.timeout_add_seconds(1, self.contar)
+        self.connect("key-press-event", lambda _j, e: e.keyval == Gdk.KEY_Escape and self.fim("esperar"))
+
+    def contar(self):
+        quanto = f"{self.ha} segundos" if self.ha < 120 else f"{self.ha // 60} minutos"
+        self.texto.set_text(f"{self.nome} parou há {quanto}. O que não foi salvo pode ser perdido se você fechar.")
+        self.ha += 1
+        return True
+
+    def fim(self, palavra):
+        dizer(palavra)
+        self.destroy()
+
+
+class Telas(Aviso):
+    def __init__(self, nova, _outra):
+        super().__init__("Nova tela conectada", 720)
+        self.falta, self.provando = DESISTE, False
+        linha = Gtk.Box(spacing=12, homogeneous=True, margin_top=18)
+        for icone, nome, palavra in (("video-single-display", "Só esta", "esta"), ("video-joined-displays", "Estender", "estender"), ("tv", "Só a outra", "outra"), ("preferences-system", "Ajustar", "ajustar")):
+            c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+            c.add(Gtk.Image(icon_name=icone + "-symbolic", pixel_size=32))
+            c.add(Gtk.Label(label=nome))
+            b = Gtk.Button()
+            b.add(c)
+            b.get_style_context().add_class("av-tela")
+            b.connect("clicked", lambda _b, p=palavra: self.escolher(p))
+            linha.add(b)
+            if palavra == "estender":
+                b.get_style_context().add_class("av-atual")
+                atual = b
+        self.trocar(f"Nova tela conectada · {nova}", "", linha, [])
+        atual.grab_focus()
+        self.relogio = GLib.timeout_add_seconds(1, self.segundo)
+        self.connect("key-press-event", self.tecla)
+
+    def tecla(self, _j, e):
+        if e.keyval == Gdk.KEY_Escape:
+            self.fim("voltar" if self.provando else "nada")
+            return True
+        return False
+
+    def escolher(self, palavra):
+        if palavra in ("estender", "ajustar"):  # já está assim: não há o que confirmar
+            self.fim(palavra)
+            return
+        self.provando, self.falta = True, VOLTA
+        dizer(palavra)
+        self.trocar("A imagem ficou boa?", " ", None, [("Voltar", lambda: self.fim("voltar"), ""), ("Manter", lambda: self.fim("manter"), "suggested-action")])
+        self.contar()
+
+    def contar(self):
+        self.texto.set_text(f"Volta sozinha em {self.falta} s.")
+
+    def segundo(self):
+        self.falta -= 1
+        if self.falta <= 0:
+            self.fim("voltar" if self.provando else "nada")
+            return False
+        if self.provando:
+            self.contar()
+        return True
+
+    def fim(self, palavra):
+        dizer(palavra)
+        self.destroy()
+
+
+def principal(a):
+    GLib.set_prgname("gurim-avisos")
+    if len(a) == 3 and a[0] == "travado":
+        j = Travado(a[1][:60], int(a[2]) if a[2].isdigit() else 10)
+    elif len(a) == 3 and a[0] == "telas":
+        j = Telas(a[1][:40], a[2][:40])
+    else:
+        sys.exit(__doc__)
+    j.show()
+    j.present()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    principal(sys.argv[1:])

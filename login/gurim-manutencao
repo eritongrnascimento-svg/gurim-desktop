@@ -1,0 +1,87 @@
+#!/usr/bin/python3 -I
+"""Sessão de manutenção: um menu em texto, depois da senha. Não usa compositor nem placa de vídeo, para abrir mesmo com eles quebrados."""
+import fcntl, os, pwd, signal, subprocess, sys
+
+MENU = """\033[2J\033[H\033[0m
+  \033[1mManutenção do Gurim\033[0m
+
+  1  Voltar ao login antigo
+  2  Abrir o terminal
+  3  Reiniciar
+  4  Desligar
+  5  Sair
+
+"""
+
+
+def terminal():
+    """O SDDM entrega o terminal na entrada, mas manda a saída para um arquivo."""
+    fd = 0
+    if not os.isatty(0):
+        try:
+            fd = os.open(f"/dev/tty{int(os.environ['XDG_VTNR'])}", os.O_RDWR)
+        except (KeyError, ValueError, OSError):
+            sys.exit("gurim-manutencao: sem terminal")
+    for n in (0, 1, 2):
+        os.dup2(fd, n)
+    for pedido, valor in ((0x4B3A, 0), (0x4B45, 3)):  # tela em modo texto, teclado normal
+        try:
+            fcntl.ioctl(0, pedido, valor)
+        except OSError:
+            pass
+
+
+def rodar(*comando):
+    try:
+        return subprocess.run(comando, check=False).returncode
+    except OSError as e:
+        print(f"  {e}")
+        return 1
+
+
+def main():
+    terminal()
+    os.environ["TERM"] = "linux" if os.ttyname(0).startswith("/dev/tty") else os.environ.get("TERM", "xterm")
+    for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP):
+        signal.signal(s, lambda *_: None)
+    try:
+        os.chdir(os.path.expanduser("~"))
+    except OSError:
+        os.chdir("/")
+    while True:
+        print(MENU, end="", flush=True)
+        try:
+            escolha = input("  Número e Enter: ").strip()
+        except (EOFError, OSError):
+            return
+        except UnicodeDecodeError:
+            continue
+        print()
+        if escolha == "1":
+            if rodar("sudo", "/usr/bin/gurim-login", "voltar") == 0:
+                print("  Escolha 3 para reiniciar e ver o login antigo.")
+            else:
+                print("  Nada mudou.")
+        elif escolha == "2":
+            print('  Para voltar ao menu, digite "exit".\n', flush=True)
+            shell = pwd.getpwuid(os.getuid()).pw_shell
+            rodar(shell if os.access(shell, os.X_OK) else "/bin/sh", "-i")
+            continue
+        elif escolha == "3":
+            rodar("systemctl", "reboot")
+        elif escolha == "4":
+            rodar("systemctl", "poweroff")
+        elif escolha == "5":
+            return
+        else:
+            continue
+        try:
+            input("\n  Enter para voltar ao menu ")
+        except (EOFError, OSError):
+            return
+        except UnicodeDecodeError:
+            pass
+
+
+if __name__ == "__main__":
+    main()

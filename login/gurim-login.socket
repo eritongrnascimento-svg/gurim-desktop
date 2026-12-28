@@ -1,0 +1,12 @@
+[Unit]
+Description=Tema da tela de entrada do Gurim
+
+[Socket]
+ListenStream=/run/gurim-login.sock
+SocketMode=0666
+Accept=yes
+MaxConnections=8
+MaxConnectionsPerSource=4
+
+[Install]
+WantedBy=sockets.target

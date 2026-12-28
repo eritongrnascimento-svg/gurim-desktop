@@ -1,0 +1,37 @@
+#!/bin/sh
+# Tela de entrada do Gurim. Só escreve um arquivo próprio: o que já existe no SDDM não muda.
+set -eu
+T=/usr/share/sddm/themes/gurim-login C=/etc/sddm.conf.d/zz-gurim-login.conf
+raiz() { [ "$(id -u)" = 0 ] || { echo "Use: sudo gurim-login $1" >&2; exit 1; }; }
+case "${1:-}" in
+  ativar) raiz ativar
+    [ -r "$T/Main.qml" ] || { echo "O tema não está instalado." >&2; exit 1; }
+    # Primeiro a prova, depois a troca: se faltar luz no meio, nunca fica a tela nova sem a volta automática.
+    mkdir -p /etc/sddm.conf.d /var/lib/gurim-login; echo 0 > /var/lib/gurim-login/prova; rm -f /var/lib/gurim-login/voltou; sync /var/lib/gurim-login/prova
+    printf '# Criado pelo gurim-login. Para desfazer: sudo gurim-login voltar\n[Theme]\nCurrent=gurim-login\n' > "$C.novo"; chmod 644 "$C.novo"; mv "$C.novo" "$C"
+    [ -z "${SUDO_USER:-}" ] || runuser -u "$SUDO_USER" -- env -u XDG_CONFIG_HOME HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)" /usr/lib/gurim-login/gurim-login-tema || true
+    echo "Pronto. Reinicie o PC para ver a tela nova."; echo "Se ninguém conseguir entrar por ela, reinicie de novo: a de antes volta sozinha." ;;
+  voltar) raiz voltar; rm -f "$C" /var/lib/gurim-login/prova; echo "Pronto. A tela de antes volta na próxima vez que você sair ou ligar o PC." ;;
+  estado)
+    if [ ! -e "$C" ]; then echo "A tela de login do Gurim está desligada."; [ ! -e /var/lib/gurim-login/voltou ] || echo "Voltou sozinha à de antes em $(cat /var/lib/gurim-login/voltou), porque ninguém entrou por ela."
+    elif [ -e /var/lib/gurim-login/prova ]; then echo "Ligada, em prova até a primeira entrada."; else echo "Ligada e aprovada."; fi ;;
+  testar)
+    /usr/lib/gurim-login/gurim-login-tema || true
+    # Cópia temporária com o botão de sair. Fecha sozinha em 2 minutos, para ninguém ficar preso.
+    d=$(mktemp -d); trap 'rm -rf "$d"' EXIT; trap 'exit 1' HUP INT TERM
+    cp -r "$T/." "$d/"; printf '\nteste=sim\n' >> "$d/theme.conf"
+    echo "Para sair: Esc, o botão no alto da tela, ou espere 2 minutos."
+    timeout -k 3 120 sddm-greeter-qt6 --test-mode --theme "$d" >/dev/null 2>&1 || true ;;
+  fundo) raiz "fundo IMAGEM"
+    P=/var/lib/gurim-login
+    case "${2:-}" in
+      "") echo "Use: sudo gurim-login fundo IMAGEM (ou: fundo padrao)" >&2; exit 1 ;;
+      padrao) rm -f "$P/fundo.jpg"; echo "Pronto. Voltou ao fundo do Gurim."; exit 0 ;;
+    esac
+    # Quem abre a imagem é a própria pessoa, não o root: um arquivo que ela não pode ler não vai parar na tela.
+    quem=${SUDO_UID:-${PKEXEC_UID:-0}}; arquivo=$(realpath -e -- "$2") || exit 1
+    mkdir -p "$P"; trap 'rm -f "$P/fundo.novo"' EXIT
+    setpriv --reuid "$quem" --regid "$(id -g "$quem")" --init-groups /usr/lib/gurim-login/gurim-login-imagem "$arquivo" > "$P/fundo.novo"
+    chmod 644 "$P/fundo.novo"; mv "$P/fundo.novo" "$P/fundo.jpg"; echo "Pronto. O fundo novo aparece na próxima vez que você sair ou ligar o PC." ;;
+  *) echo "gurim-login testar   mostra a tela numa janela, sem trocar nada"; echo "gurim-login ativar   passa a usar a tela do Gurim (com sudo)"; echo "gurim-login voltar   volta à tela de antes (com sudo)"; echo "gurim-login estado   diz qual tela está em uso"; echo "gurim-login fundo IMAGEM   troca o fundo (com sudo); fundo padrao volta ao do Gurim"; [ "${1:-}" = "" ] || exit 1 ;;
+esac

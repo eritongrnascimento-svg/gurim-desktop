@@ -1,42 +1,74 @@
-# Gurim Desktop (alfa)
+# Gurim Desktop (beta)
 
-Ambiente de área de trabalho do Gurim OS: une a [Gurim Shell](https://github.com/eritongrnascimento-svg/gurim-shell) (a Ilha) a um compositor próprio, sem usar o KWin.
+Ambiente de área de trabalho do Gurim OS: une a [Gurim Shell](https://github.com/eritongrnascimento-svg/gurim-shell) (a Ilha) a um compositor próprio, sem usar o Plasma nem o KWin.
 
-![Gurim Shell sobre o Umbriel](capturas/1-inicio.webp)
+![Janelas com vidro no Gurim Desktop](capturas/2-janelas.webp)
 
-**É uma versão de testes, ainda sem pacote para baixar.** Ela aparece como mais uma opção na tela de entrada, ao lado do Plasma, que continua instalado e igual.
+**É a primeira beta.** Ela aparece como mais uma opção na tela de entrada. O Plasma continua instalado e igual, e você pode voltar a ele quando quiser.
+
+## Instalar
+
+Precisa do Gurim OS 0.5.6, 64 bits. Baixe o instalador, leia se quiser e rode, sem `sudo`:
+
+```bash
+curl --proto '=https' -fsSLO https://raw.githubusercontent.com/eritongrnascimento-svg/gurim-desktop/main/instalar.sh
+bash instalar.sh
+```
+
+O instalador:
+
+1. baixa os três pacotes desta página de [versões](https://github.com/eritongrnascimento-svg/gurim-desktop/releases);
+2. confere a assinatura oficial do Gurim e cada arquivo, e para se algo não bater;
+3. mostra o que vai fazer e pergunta antes;
+4. instala sem remover nenhum programa;
+5. liga a tela de login do Gurim, com a sessão **Manutenção** e a volta automática.
+
+Depois, reinicie e escolha **Gurim Desktop** na tela de login.
+
+Outras opções: `--sem-login` (não troca a tela de login), `--estado` e `--remover`.
+
+A beta **não se atualiza sozinha**. Para atualizar, baixe o instalador de novo e rode.
+
+## Se algo der errado
+
+- Escolha a sessão do Plasma na tela de login: ela continua lá.
+- A sessão **Manutenção** abre, depois da senha, um menu para voltar ao login antigo, abrir o terminal, reiniciar ou desligar.
+- Se ninguém conseguir entrar pela tela nova, a de antes volta sozinha ao reiniciar.
+- `sudo gurim-login voltar` desfaz só a tela de login. `bash instalar.sh --remover` tira tudo.
+
+Relate problemas em [Issues](https://github.com/eritongrnascimento-svg/gurim-desktop/issues). Não coloque senhas nem dados pessoais. Falhas de segurança: veja [SECURITY.md](SECURITY.md).
+
+## O que já tem
+
+- Área de trabalho com ícones, atalhos e menu; janelas no modo Tradicional ou Tile.
+- Configurações próprias, com busca no GurimPad.
+- Vidro, Translúcido e Opaco na Ilha, nas Configurações e nos apps do Gurim. O vidro pode mostrar o papel de parede ou as janelas de trás.
+- Animações à escolha, com cinco jeitos de minimizar.
+- Tela de bloqueio e de login com senha ou PIN, pedido de senha, aviso de app travado e pergunta ao conectar outra tela.
+
+![Configurações](capturas/3-configuracoes.webp)
+
+![Animações](capturas/4-animacoes.webp)
+
+![Tela de bloqueio](capturas/5-bloqueio.webp)
+
+As capturas são reais, feitas em ambiente de teste.
+
+## O que falta e o que saber antes
+
+- Foi usada em um PC com NVIDIA. Ainda não foi testada em placas AMD e Intel.
+- Visão geral e Alt+Tab ainda não têm o desenho do Gurim. Faltam lupa, teclado na tela fora do bloqueio e o espelhamento de telas.
+- Um programa que já roda na sua conta ainda pode chamar as ferramentas autorizadas (`grim`, `wl-paste`) para ver a tela ou o que foi copiado.
+- O Gurim Files já aberto só muda de acabamento quando é aberto de novo.
+- Na primeira entrada, uma tela oferece os apps do Gurim que você ainda não tem. Nenhum é obrigatório.
 
 ## Como é feito
 
-- **Compositor:** [Umbriel](https://github.com/noctalia-dev/umbriel) 1.1.0, por enquanto sem nenhuma alteração. É ele que desenha as janelas e cuida de mouse, teclado, toque e telas.
+- **Compositor:** [Umbriel](https://github.com/noctalia-dev/umbriel) 1.1.0 e wlroots 0.20.3, com as mudanças de [`umbriel/gurim.patch`](umbriel/gurim.patch) e [`wlroots/gurim.patch`](wlroots/gurim.patch). Cuida só das janelas; não aparece como interface.
 - **Barra, dock, GurimPad, central e avisos:** a Gurim Shell, o mesmo pacote que roda no Plasma.
-- **Este repositório:** a sessão que liga os dois, a aparência do Gurim, o login por PIN e os scripts que geram os pacotes.
+- **Este repositório:** a sessão que liga os dois, as Configurações, a área de trabalho, o bloqueio, a tela de login, o PIN e os scripts que geram os pacotes.
 
-A sessão lê do Plasma as telas, o teclado, o cursor e o papel de parede. Ela não grava nesses arquivos.
-
-Dentro dela nenhum programa do Plasma roda, e os itens que só servem ao Plasma somem do GurimPad. Nada é desinstalado.
-
-Se houver mais de um gerenciador de arquivos instalado, a primeira entrada pergunta qual abre as pastas. A escolha vale só nesta sessão e pode ser refeita em *Gerenciador de arquivos padrão*, no GurimPad.
-
-![Pergunta do gerenciador de arquivos](capturas/5-gerenciador.webp)
-
-![Janelas](capturas/2-janelas.webp)
-
-![GurimPad](capturas/3-gurimpad.webp)
-
-![Visão geral](capturas/4-visao-geral.webp)
-
-As capturas são reais, feitas em máquina virtual.
-
-## O que falta
-
-- Mostrar na dock quais apps estão abertos e minimizar para o ícone.
-- Menu do app na barra.
-- Brilho, luz noturna e histórico da área de transferência.
-- Tela de bloqueio com a aparência do Gurim (hoje é o `swaylock`).
-- Página de Configurações própria: até lá, a engrenagem da central ainda abre a do Plasma.
-- Os mesmos botões de janela nos apps que desenham a própria barra.
-- Testes em placas NVIDIA, AMD e Intel. Até aqui, só máquina virtual, onde acordar da suspensão não pôde ser conferido.
+A sessão lê do Plasma as telas, o teclado, o cursor e o papel de parede da primeira vez. Os apps do Gurim funcionam com ou sem ela.
 
 ## Atalhos
 
@@ -47,9 +79,25 @@ As capturas são reais, feitas em máquina virtual.
 | Super + ← ou → | Metade da tela |
 | Super + ↑ ou ↓ | Maximizar ou minimizar |
 | Super + L | Bloquear |
-| Ctrl + Alt + Delete | Sair da sessão |
+| Super + V | Copiados |
+| Ctrl + Alt + Delete | Tela de sair |
+
+Os atalhos já definidos no Plasma valem por cima destes, lidos a cada entrada.
 
 Para mudar qualquer ajuste, crie `~/.config/gurim-desktop/umbriel.toml`; ele vale por cima de [`sessao/umbriel.toml`](sessao/umbriel.toml). Se tiver um erro ao entrar, a sessão abre sem ele.
+
+## Tela de entrada
+
+O `gurim-login` é um pacote separado, com um tema para o SDDM. Instalar o pacote não troca nada; quem liga a tela é o instalador da beta ou o comando `ativar`:
+
+```bash
+gurim-login testar
+sudo gurim-login ativar
+sudo gurim-login voltar
+```
+
+Se ninguém conseguir entrar pela tela nova, a de antes volta sozinha no início seguinte. A sessão **Manutenção**, na escolha de sessão,
+abre depois da senha um menu em texto: voltar ao login antigo, terminal, reiniciar e desligar.
 
 ## Login por PIN
 
@@ -71,7 +119,8 @@ gurim-pin definir
 No Ubuntu 26.04, com as dependências de compilação do [Umbriel](https://github.com/noctalia-dev/umbriel) e do [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots) instaladas:
 
 ```bash
-bash empacotar.sh
+LIMPO=1 bash empacotar.sh
+bash login/empacotar.sh
 bash pin/empacotar.sh
 ```
 

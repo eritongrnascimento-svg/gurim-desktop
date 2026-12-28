@@ -1,0 +1,6 @@
+[Unit]
+Description=Conta o tema claro ou escuro à tela de entrada
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/gurim-login/gurim-login-tema

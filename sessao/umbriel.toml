@@ -4,20 +4,45 @@ show_cheatsheet = false
 
 [environment]
 QT_QPA_PLATFORMTHEME = "kde"
+# Os apps escolhem o cofre de senhas por aqui. Sem isto, Chrome e Claude trocam de cofre e perdem o login.
+KDE_FULL_SESSION = "true"
+KDE_SESSION_VERSION = "6"
+# Os apps do GTK 4 abrem cerca de 30% mais rápido do que com o Vulkan, que demora a ligar a cada app.
+GSK_RENDERER = "gl"
 
 [layout]
 mode = "stacking"
-gap = 8
+# No modo Tradicional as janelas encostam nas bordas e umas nas outras. O vão e a borda do modo Tile vêm da "ponte".
+gap = 0
 [layout.stacking]
 drop_zones = true
 [layout.stacking.drop_zone_actions]
 top = "maximize"
 [appearance]
 corner_radius = 14
+# Sem moldura colorida em volta das janelas.
+border_width = 0
+outer_border_width = 0
+drag_opacity = 1.0
+[appearance.shadow]
+softness = 28
+offset_x = 0
+offset_y = 8
+# O vidro do Gurim, com os mesmos valores do Better Blur no Plasma. Cada app pede o seu; a lista dos outros vem de "preparar".
 [appearance.blur]
+enabled = true
 client_requests = true
+passes = 3
+radius = 6
+noise = 0.03
+brightness = 1.0
+contrast = 1.0
+saturation = 1.5
+# Atrás das janelas aparece o papel de parede desfocado, mesmo com outra janela no meio. O painel troca (página Tema).
+optimized = true
 [appearance.title_bar]
-mode = "on"
+# Só ganha barra quem não desenha a própria: nunca duas.
+mode = "negotiated"
 height = 36
 font = "Inter Semi-Bold 10"
 title_align = "left"
@@ -35,14 +60,38 @@ minimize = "#F1AE1BFF"
 minimize_glyph = "#5A3A00FF"
 [hot_corners.top_left]
 enabled = false
+# Minimizar: a janela encolhe até o ícone dela na dock, inteira até quase o fim, para o olho acompanhar.
+[animation.windows_minimize]
+style = "dock"
+duration_ms = 340
+curve = "0.4,0.0,0.1,1.0"
+# Janela instável, como no Plasma.
+[animation.windows_drag]
+physics = true
+# A Ilha e a dock mostram através do vidro o que está atrás delas, não só o papel de parede.
+[[layer_rule]]
+blur_optimized = false
+blur_popups = true
+# Maximizada, a janela ocupa a área toda: sem canto redondo.
 [[window_rule]]
-blur = true
+match.is_maximized = true
+corner_radius = 0
+# A tela de sair abre no meio, sem barra e com o resto escurecido.
+[[window_rule]]
+match.app_id = "^gurim-desktop-(sair|copiados)$"
+default_floating = true
+default_position = { x = 0, y = 0, anchor = "center" }
+default_focused = true
+default_pinned = true
+title_bar = "off"
+dim_behind = 0.3
 [keybinds]
-# Sair da sessão (pede confirmação) e bloquear
-"Ctrl+Alt+Delete" = { action = "session-quit", repeat = false }
+# Sair e bloquear
+"Ctrl+Alt+Delete" = { action = "spawn /usr/lib/gurim-desktop/sair tudo", repeat = false }
 "Mod+L" = { action = "spawn /usr/lib/gurim-desktop/bloquear", repeat = false }
 # Gurim Shell
 "Mod" = "spawn busctl --user call org.gurim.ilha /Ilha org.gurim.IlhaLauncher openLauncher"
+"Mod+V" = { action = "spawn /usr/lib/gurim-desktop/copiados", repeat = false }
 "Print" = { action = "spawn gurim-captura", repeat = false }
 # Programas
 "Mod+E" = { action = "spawn gio open ~", repeat = false }

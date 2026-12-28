@@ -1,0 +1,2222 @@
+diff --git a/meson.build b/meson.build
+index a385f77..41a3131 100644
+--- a/meson.build
++++ b/meson.build
+@@ -537,6 +537,13 @@ color_management_server_c = custom_target(
+   output: 'color-management-v1-server-protocol.c',
+   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+ )
++# Gurim Desktop: protocolos do KDE
++gurim_blur_h = custom_target('blur-server-protocol.h', input: 'protocols/blur.xml', output: 'blur-server-protocol.h', command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
++gurim_blur_c = custom_target('blur-protocol.c', input: 'protocols/blur.xml', output: 'blur-protocol.c', command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
++gurim_plasma_window_management_h = custom_target('plasma-window-management-server-protocol.h', input: 'protocols/plasma-window-management.xml', output: 'plasma-window-management-server-protocol.h', command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
++gurim_plasma_window_management_c = custom_target('plasma-window-management-protocol.c', input: 'protocols/plasma-window-management.xml', output: 'plasma-window-management-protocol.c', command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
++gurim_appmenu_h = custom_target('appmenu-server-protocol.h', input: 'protocols/appmenu.xml', output: 'appmenu-server-protocol.h', command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
++gurim_appmenu_c = custom_target('appmenu-protocol.c', input: 'protocols/appmenu.xml', output: 'appmenu-protocol.c', command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+ ext_background_effect_xml = wayland_protocols_dep.get_variable(pkgconfig: 'pkgdatadir') / 'staging/ext-background-effect/ext-background-effect-v1.xml'
+ ext_background_effect_server_h = custom_target(
+   'ext-background-effect-v1-server-protocol.h',
+@@ -917,6 +924,7 @@ core_sources = files(
+   'src/server/color_manager.cpp',
+   'src/server/color_description.cpp',
+   'src/server/background_effect.cpp',
++  'src/gurim/kde_protocols.cpp',
+   'src/server/backend_manager.cpp',
+   'src/server/drm_lease.cpp',
+   'src/server/activation.cpp',
+@@ -1088,6 +1096,7 @@ umbriel_core = static_library(
+     xdg_shell_client_c,
+     color_management_server_h,
+     color_management_server_c,
++    gurim_blur_h, gurim_blur_c, gurim_plasma_window_management_h, gurim_plasma_window_management_c, gurim_appmenu_h, gurim_appmenu_c,
+     ext_background_effect_server_h,
+     ext_background_effect_server_c,
+     xdg_output_server_h,
+diff --git a/protocols/appmenu.xml b/protocols/appmenu.xml
+new file mode 100644
+index 0000000..02a72f7
+--- /dev/null
++++ b/protocols/appmenu.xml
+@@ -0,0 +1,40 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="appmenu">
++  <copyright><![CDATA[
++    SPDX-FileCopyrightText: 2017 David Edmundson
++
++    SPDX-License-Identifier: MIT
++  ]]></copyright>
++  <interface name="org_kde_kwin_appmenu_manager" version="2">
++      <description summary="appmenu dbus address interface">
++          This interface allows a client to link a window (or wl_surface) to an com.canonical.dbusmenu
++          interface registered on DBus.
++      </description>
++      <request name="create">
++          <arg name="id" type="new_id" interface="org_kde_kwin_appmenu"/>
++          <arg name="surface" type="object" interface="wl_surface"/>
++      </request>
++      <!-- version 2 additions-->
++      <request name="release" type="destructor" since="2">
++          <description summary="destroy the org_kde_kwin_appmenu_manager object" />
++      </request>
++  </interface>
++  <interface name="org_kde_kwin_appmenu" version="2">
++      <description summary="appmenu dbus address interface">
++          The DBus service name and object path where the appmenu interface is present
++          The object should be registered on the session bus before sending this request.
++          If not applicable, clients should remove this object.
++      </description>
++      <request name="set_address">
++          <description summary="initialise or update the location of the AppMenu interface">
++              Set or update the service name and object path.
++              Strings should be formatted in Latin-1 matching the relevant DBus specifications.
++          </description>
++          <arg name="service_name" type="string" />
++          <arg name="object_path" type="string" />
++      </request>
++      <request name="release" type="destructor">
++        <description summary="release the appmenu object"/>
++      </request>
++  </interface>
++</protocol>
+diff --git a/protocols/blur.xml b/protocols/blur.xml
+new file mode 100644
+index 0000000..477bd72
+--- /dev/null
++++ b/protocols/blur.xml
+@@ -0,0 +1,28 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="blur">
++  <copyright><![CDATA[
++    SPDX-FileCopyrightText: 2015 Martin Gräßlin
++    SPDX-FileCopyrightText: 2015 Marco Martin
++
++    SPDX-License-Identifier: LGPL-2.1-or-later
++  ]]></copyright>
++  <interface name="org_kde_kwin_blur_manager" version="1">
++      <request name="create">
++          <arg name="id" type="new_id" interface="org_kde_kwin_blur"/>
++          <arg name="surface" type="object" interface="wl_surface"/>
++      </request>
++      <request name="unset">
++          <arg name="surface" type="object" interface="wl_surface"/>
++      </request>
++  </interface>
++  <interface name="org_kde_kwin_blur" version="1">
++      <request name="commit">
++      </request>
++      <request name="set_region">
++        <arg name="region" type="object" interface="wl_region" allow-null="true"/>
++      </request>
++      <request name="release" type="destructor">
++        <description summary="release the blur object"/>
++      </request>
++  </interface>
++</protocol>
+diff --git a/protocols/plasma-window-management.xml b/protocols/plasma-window-management.xml
+new file mode 100644
+index 0000000..1a0b5f8
+--- /dev/null
++++ b/protocols/plasma-window-management.xml
+@@ -0,0 +1,476 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="plasma_window_management">
++  <copyright><![CDATA[
++    SPDX-FileCopyrightText: 2013-2014 Pier Luigi Fiorini
++
++    SPDX-License-Identifier: LGPL-2.1-or-later
++  ]]></copyright>
++
++  <interface name="org_kde_plasma_window_management" version="20">
++    <description summary="application windows management">
++      This interface manages application windows.
++      It provides requests to show and hide the desktop and emits
++      an event every time a window is created so that the client can
++      use it to manage the window.
++
++      Only one client can bind this interface at a time.
++
++      Warning! The protocol described in this file is a desktop environment
++      implementation detail. Regular clients must not use this protocol.
++      Backward incompatible changes may be added without bumping the major
++      version of the extension.
++    </description>
++
++    <enum name="state">
++      <entry name="active" value="0x1"/>
++      <entry name="minimized" value="0x2"/>
++      <entry name="maximized" value="0x4"/>
++      <entry name="fullscreen" value="0x8"/>
++      <entry name="keep_above" value="0x10"/>
++      <entry name="keep_below" value="0x20"/>
++      <entry name="on_all_desktops" value="0x40"/>
++      <entry name="demands_attention" value="0x80"/>
++      <entry name="closeable" value="0x100"/>
++      <entry name="minimizable" value="0x200"/>
++      <entry name="maximizable" value="0x400"/>
++      <entry name="fullscreenable" value="0x800"/>
++      <entry name="skiptaskbar" value="0x1000" since="2"/>
++      <entry name="shadeable" value="0x2000" since="3"/>
++      <entry name="shaded" value="0x4000" since="3"/>
++      <entry name="movable" value="0x8000" since="3"/>
++      <entry name="resizable" value="0x10000" since="3"/>
++      <entry name="virtual_desktop_changeable" value="0x20000" since="3"/>
++      <entry name="skipswitcher" value="0x40000" since="9"/>
++      <entry name="no_border" value="0x80000" since="19"/>
++      <entry name="can_set_no_border" value="0x100000" since="19"/>
++      <entry name="exclude_from_capture" value="0x200000" since="20"/>
++    </enum>
++
++    <enum name="show_desktop">
++        <entry name="disabled" value="0"/>
++        <entry name="enabled" value="1"/>
++    </enum>
++
++    <request name="show_desktop">
++      <description summary="show/hide the desktop">
++        Tell the compositor to show/hide the desktop.
++      </description>
++      <arg name="state" type="uint" summary="requested state"/>
++    </request>
++
++    <request name="get_window">
++        <description summary="deprecated">Deprecated: use get_window_by_uuid</description>
++        <arg name="id" type="new_id" interface="org_kde_plasma_window"/>
++        <arg name="internal_window_id" type="uint" summary="The internal window id of the window to create"/>
++    </request>
++
++    <request name="get_window_by_uuid" since="12">
++        <arg name="id" type="new_id" interface="org_kde_plasma_window"/>
++        <arg name="internal_window_uuid" type="string" summary="The internal window uuiid of the window to create"/>
++    </request>
++
++    <event name="show_desktop_changed">
++        <description summary="notify the client when the show desktop mode is entered/left">
++            This event will be sent whenever the show desktop mode changes. E.g. when it is entered
++            or left.
++
++            On binding the interface the current state is sent.
++        </description>
++      <arg name="state" type="uint" summary="new state"/>
++    </event>
++
++    <event name="window">
++      <description summary="notify the client that a window was mapped">
++        This event will be sent immediately after a window is mapped.
++      </description>
++      <arg name="id" type="uint" summary="Deprecated: internal window Id"/>
++    </event>
++
++    <event name="stacking_order_changed" since="11">
++      <description summary="notify the client when stacking order changed">
++        This event will be sent when stacking order changed and on bind.
++
++        With version 17 this event is deprecated and will no longer be sent.
++      </description>
++      <arg name="ids" type="array" summary="internal windows id array"/>
++    </event>
++
++    <event name="stacking_order_uuid_changed" since="12">
++      <description summary="notify the client when stacking order changed">
++        This event will be sent when stacking order changed and on bind.
++
++        With version 17 this event is deprecated and will no longer be sent.
++      </description>
++      <arg name="uuids" type="string" summary="internal windows id ;-separated"/>
++    </event>
++
++    <event name="window_with_uuid" since="13">
++      <description summary="notify the client that a window was mapped">
++        This event will be sent immediately after a window is mapped.
++      </description>
++      <arg name="id" type="uint" summary="Deprecated: internal window Id"/>
++      <arg name="uuid" type="string" summary="internal window uuid"/>
++    </event>
++
++    <event name="stacking_order_changed_2" since="17">
++      <description summary="notify the client when stacking order changed">
++        This event will be sent when stacking order changed.
++      </description>
++    </event>
++
++    <request name="get_stacking_order" since="17">
++      <description summary="get the stacking order"/>
++      <arg name="stacking_order" type="new_id" interface="org_kde_plasma_stacking_order"/>
++    </request>
++  </interface>
++
++  <interface name="org_kde_plasma_window" version="20">
++    <description summary="interface to control application windows">
++      Manages and control an application window.
++
++      Only one client can bind this interface at a time.
++    </description>
++
++    <request name="set_state">
++      <description summary="set window state">
++        Set window state.
++
++        Values for state argument are described by org_kde_plasma_window_management.state
++        and can be used together in a bitfield. The flags bitfield describes which flags are
++        supposed to be set, the state bitfield the value for the set flags
++      </description>
++      <arg name="flags" type="uint" summary="bitfield of set state flags"/>
++      <arg name="state" type="uint" summary="bitfield of state flags"/>
++    </request>
++
++    <request name="set_virtual_desktop">
++      <description summary="map window on a virtual desktop">
++          Deprecated: use enter_virtual_desktop
++        Maps the window to a different virtual desktop.
++
++        To show the window on all virtual desktops, call the
++        org_kde_plasma_window.set_state request and specify a on_all_desktops
++        state in the bitfield.
++      </description>
++      <arg name="number" type="uint" summary="zero based virtual desktop number"/>
++    </request>
++
++    <request name="set_minimized_geometry">
++      <description summary="set the geometry for a taskbar entry">
++        Sets the geometry of the taskbar entry for this window.
++        The geometry is relative to a panel in particular.
++      </description>
++      <arg name="panel" type="object" interface="wl_surface"/>
++      <arg name="x" type="uint"/>
++      <arg name="y" type="uint"/>
++      <arg name="width" type="uint"/>
++      <arg name="height" type="uint"/>
++    </request>
++
++    <request name="unset_minimized_geometry">
++      <description summary="set the geometry for a taskbar entry">
++        Remove the task geometry information for a particular panel.
++      </description>
++      <arg name="panel" type="object" interface="wl_surface"/>
++    </request>
++
++  <!--
++    <request name="highlight">
++      <description summary="highlight the window">
++        Tell the compositor to highlight this window.
++      </description>
++    </request>
++  -->
++
++    <request name="close">
++      <description summary="close window">
++        Close this window.
++      </description>
++    </request>
++
++    <request name="request_move" since="3">
++      <description summary="request move">
++        Request an interactive move for this window.
++      </description>
++    </request>
++
++    <request name="request_resize" since="3">
++      <description summary="request resize">
++        Request an interactive resize for this window.
++      </description>
++    </request>
++
++    <request name="destroy" type="destructor" since="4">
++      <description summary="remove resource for the org_kde_plasma_window">
++        Removes the resource bound for this org_kde_plasma_window.
++      </description>
++    </request>
++
++    <request name="get_icon" since="7">
++      <description summary="Requests to get the window icon">
++        The compositor will write the window icon into the provided file descriptor.
++        The data is a serialized QIcon with QDataStream.
++      </description>
++      <arg name="fd" type="fd" summary="file descriptor for the icon"/>
++    </request>
++
++    <event name="title_changed">
++      <description summary="window title has been changed">
++        This event will be sent as soon as the window title is changed.
++      </description>
++      <arg name="title" type="string" summary="window title"/>
++    </event>
++
++    <event name="app_id_changed">
++      <description summary="application identifier has been changed">
++        This event will be sent as soon as the application
++        identifier is changed.
++      </description>
++      <arg name="app_id" type="string"/>
++    </event>
++
++    <event name="state_changed">
++      <description summary="window state has been changed">
++        This event will be sent as soon as the window state changes.
++
++        Values for state argument are described by org_kde_plasma_window_management.state.
++      </description>
++      <arg name="flags" type="uint" summary="bitfield of state flags"/>
++    </event>
++
++    <event name="virtual_desktop_changed">
++      <description summary="window was moved to another workspace">
++          DEPRECATED: use virtual_desktop_entered and virtual_desktop_left instead
++        This event will be sent when a window is moved to another
++        virtual desktop.
++
++        It is not sent if it becomes visible on all virtual desktops though.
++      </description>
++      <arg name="number" type="int" summary="zero based virtual desktop number"/>
++    </event>
++
++    <event name="themed_icon_name_changed">
++        <description summary="window's icon name changed">
++            This event will be sent whenever the themed icon name changes. May be null.
++        </description>
++        <arg name="name" type="string" summary="the new themed icon name"/>
++    </event>
++
++    <event name="unmapped">
++      <description summary="window's surface was unmapped">
++        This event will be sent immediately after the window is closed
++        and its surface is unmapped.
++      </description>
++    </event>
++
++    <event name="initial_state" since="4">
++        <description summary="All initial known state is submitted">
++            This event will be sent immediately after all initial state been sent to the client.
++            If the Plasma window is already unmapped, the unmapped event will be sent before the
++            initial_state event.
++        </description>
++    </event>
++
++    <event name="parent_window" since="5">
++        <description summary="The parent window changed">
++            This event will be sent whenever the parent window of this org_kde_plasma_window changes.
++            The passed parent is another org_kde_plasma_window and this org_kde_plasma_window is a
++            transient window to the parent window. If the parent argument is null, this
++            org_kde_plasma_window does not have a parent window.
++        </description>
++        <arg name="parent" type="object" interface="org_kde_plasma_window" summary="The parent window" allow-null="true"/>
++    </event>
++
++    <event name="geometry" since="6">
++        <description summary="The geometry of this window in absolute coordinates">
++            This event will be sent whenever the window geometry of this org_kde_plasma_window changes.
++            The coordinates are in absolute coordinates of the windowing system.
++        </description>
++        <arg name="x" type="int" summary="x position of the org_kde_plasma_window"/>
++        <arg name="y" type="int" summary="y position of the org_kde_plasma_window"/>
++        <arg name="width" type="uint" summary="width of the org_kde_plasma_window"/>
++        <arg name="height" type="uint" summary="height of the org_kde_plasma_window"/>
++    </event>
++
++    <event name="icon_changed" since="7">
++        <description summary="The icon of the window changed">
++            This event will be sent whenever the icon of the window changes, but there is no themed
++            icon name. Common examples are Xwayland windows which have a pixmap based icon.
++
++            The client can request the icon using get_icon.
++        </description>
++    </event>
++
++    <event name="pid_changed">
++      <description summary="process id of application owning the window has changed">
++        This event will be sent when the compositor has set the process id this window belongs to.
++        This should be set once before the initial_state is sent.
++      </description>
++      <arg name="pid" type="uint" summary="process id"/>
++    </event>
++
++
++
++
++    <request name="request_enter_virtual_desktop" since="8">
++      <description summary="map window on a virtual desktop">
++        Make the window enter a virtual desktop. A window can enter more
++        than one virtual desktop. if the id is empty or invalid, no action will be performed.
++      </description>
++      <arg name="id" type="string" summary="desktop id"/>
++    </request>
++
++    <request name="request_enter_new_virtual_desktop" since="8">
++      <description summary="map window on a virtual desktop">RFC: do this with an empty id to request_enter_virtual_desktop?
++        Make the window enter a new virtual desktop. If the server consents the request,
++        it will create a new virtual desktop and assign the window to it.
++      </description>
++    </request>
++
++    <request name="request_leave_virtual_desktop" since="8">
++      <description summary="remove a window from a virtual desktop">
++        Make the window exit a virtual desktop. If it exits all desktops it will be considered on all of them.
++      </description>
++      <arg name="id" type="string" summary="desktop id"/>
++    </request>
++
++    <event name="virtual_desktop_entered" since="8">
++      <description summary="the window entered a new virtual desktop">
++          This event will be sent when the window has entered a new virtual desktop. The window can be on more than one desktop, or none: then is considered on all of them.
++      </description>
++      <arg name="id" type="string" summary="desktop id"/>
++    </event>
++
++    <event name="virtual_desktop_left" since="8">
++      <description summary="the window left a virtual desktop">
++          This event will be sent when the window left a virtual desktop. If the window leaves all desktops, it can be considered on all.
++          If the window gets manually added on all desktops, the server has to send virtual_desktop_left for every previous desktop it was in for the window to be really considered on all desktops.
++      </description>
++      <arg name="is" type="string" summary="desktop id"/>
++    </event>
++
++    <!-- Version 10 additions -->
++
++    <event name="application_menu" since="10">
++      <description summary="notify the client that the current appmenu changed">
++          This event will be sent after the application menu
++          for the window has changed.
++      </description>
++      <arg name="service_name" type="string" />
++      <arg name="object_path" type="string" />
++    </event>
++
++    <request name="request_enter_activity" since="14">
++      <description summary="map window on an activity">
++        Make the window enter an activity. A window can enter more activity. If the id is empty or invalid, no action will be performed.
++      </description>
++      <arg name="id" type="string" summary="activity id"/>
++    </request>
++
++    <request name="request_leave_activity" since="14">
++      <description summary="remove a window from an activity">
++        Make the window exit a an activity. If it exits all activities it will be considered on all of them.
++      </description>
++      <arg name="id" type="string" summary="activity id"/>
++    </request>
++
++    <event name="activity_entered" since="14">
++      <description summary="the window entered an activity">
++        This event will be sent when the window has entered an activity. The window can be on more than one activity, or none: then is considered on all of them.
++      </description>
++      <arg name="id" type="string" summary="activity id"/>
++    </event>
++
++    <event name="activity_left" since="14">
++      <description summary="the window left an activity">
++        This event will be sent when the window left an activity. If the window leaves all activities, it will be considered on all.
++        If the window gets manually added on all activities, the server has to send activity_left for every previous activity it was in for the window to be really considered on all activities.
++      </description>
++      <arg name="id" type="string" summary="activity id"/>
++    </event>
++
++    <request name="send_to_output" since="15">
++     <description summary="send window to specified output">
++        Requests this window to be displayed in a specific output.
++      </description>
++      <arg name="output" type="object" interface="wl_output"/>
++    </request>
++
++    <event name="resource_name_changed" since="16">
++      <description summary="X11 resource name has changed">
++        This event will be sent when the X11 resource name of the window has changed.
++        This is only set for XWayland windows.
++      </description>
++      <arg name="resource_name" type="string" summary="resource name"/>
++    </event>
++
++    <event name="client_geometry" since="18">
++      <description summary="The client geometry (i.e. without decorations etc) of this window in absolute coordinates">
++        This event will be sent whenever the window geometry of this org_kde_plasma_window changes.
++        The coordinates are in absolute coordinates of the windowing system.
++      </description>
++      <arg name="x" type="int" summary="x position of the org_kde_plasma_window"/>
++      <arg name="y" type="int" summary="y position of the org_kde_plasma_window"/>
++      <arg name="width" type="uint" summary="width of the org_kde_plasma_window"/>
++      <arg name="height" type="uint" summary="height of the org_kde_plasma_window"/>
++    </event>
++  </interface>
++
++  <interface name="org_kde_plasma_activation_feedback" version="1">
++    <description summary="activation feedback">
++      The activation manager interface provides a way to get notified
++      when an application is about to be activated.
++    </description>
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy the activation manager object">
++        Destroy the activation manager object. The activation objects introduced
++        by this manager object will be unaffected.
++      </description>
++    </request>
++
++    <event name="activation">
++      <description summary="notify that an app is starting">
++        Will be issued when an app is set to be activated. It offers
++        an instance of org_kde_plasma_activation that will tell us the app_id
++        and the extent of the activation.
++      </description>
++      <arg name="id" type="new_id" interface="org_kde_plasma_activation"/>
++    </event>
++  </interface>
++
++  <interface name="org_kde_plasma_activation" version="1">
++    <request name="destroy" type="destructor">
++      <description summary="destroy the org_kde_plasma_activation object">
++        Notify the compositor that the org_kde_plasma_activation object will no
++        longer be used.
++      </description>
++    </request>
++
++    <event name="app_id">
++      <description summary="Offers the app_id"></description>
++      <arg name="app_id" type="string" summary="application id, as described in xdg_activation_v1"/>
++    </event>
++
++    <event name="finished">
++        <description summary="Notifies about activation finished, either by activation or because it got invalidated"></description>
++    </event>
++  </interface>
++
++  <interface name="org_kde_plasma_stacking_order" version="17">
++    <description summary="helper object for sending the stacking order">
++      When this object is created, the compositor sends a window event for
++      each window in the stacking order, and afterwards sends the done event
++      and destroys this object.
++    </description>
++
++    <event name="window">
++      <description summary="a window in the stacking order list"/>
++      <arg name="uuid" type="string" summary="window uuid"/>
++    </event>
++
++    <event name="done" type="destructor">
++      <description summary="marks the end of the list"/>
++    </event>
++  </interface>
++</protocol>
+diff --git a/src/config/config.h b/src/config/config.h
+index 7ad9e78..5d0b2aa 100644
+--- a/src/config/config.h
++++ b/src/config/config.h
+@@ -1129,6 +1129,9 @@ namespace umbriel {
+         int durationMs = 250;
+         AnimationCurve curve{.easing = Easing::Spring, .spring = {.damping = 1.0, .stiffness = 1200.0}};
+         double scale = 0.5;
++        // Gurim Desktop: "dock" shrinks into the dock icon, "lamp" pours into it, "slide" drops below the usable area,
++        // "popin" shrinks in place and "fade" only fades.
++        std::string style = "dock";
+         bool operator==(const WindowsMinimize&) const = default;
+       } windowsMinimize;
+ 
+diff --git a/src/config/fields_animation.cpp b/src/config/fields_animation.cpp
+index 3a59817..b8ef329 100644
+--- a/src/config/fields_animation.cpp
++++ b/src/config/fields_animation.cpp
+@@ -148,14 +148,8 @@ namespace umbriel {
+       };
+       fields.push_back(std::move(duration));
+       fields.push_back(curveField("curve", &E::curve));
+-      fields.push_back(registry::step<E>([](Section& s, E& event, registry::ReadContext&) {
+-        if (registry::configuredInteger(s, "duration_ms") && event.curve.easing == Easing::Spring) {
+-          warnAt(
+-              s.node("duration_ms")->source(), "{} has no effect: its spring curve sets its own length",
+-              s.qualified("duration_ms")
+-          );
+-        }
+-      }));
++      // Gurim Desktop: com mola, a duração fica guardada sem efeito e volta a valer na troca de ritmo. Avisar aqui faria
++      // o config-set recusar a mola.
+       return fields;
+     }
+ 
+@@ -204,6 +198,7 @@ namespace umbriel {
+       static const registry::Fields<A::WindowsMinimize> windowsMinimize = timelineFields<A::WindowsMinimize>({
+           boolean("enabled", &A::WindowsMinimize::enabled),
+           real("scale", 0.1, 1.0, &A::WindowsMinimize::scale),
++          styleField<A::WindowsMinimize>({"dock", "lamp", "slide", "popin", "fade"}),
+       });
+       static const registry::Fields<A::Scratchpad> scratchpad = eventFields<A::Scratchpad>({
+           real("dim", 0.0, 1.0, &A::Scratchpad::dim),
+diff --git a/src/gurim/kde_protocols.cpp b/src/gurim/kde_protocols.cpp
+new file mode 100644
+index 0000000..6ee4c4c
+--- /dev/null
++++ b/src/gurim/kde_protocols.cpp
+@@ -0,0 +1,744 @@
++#include "gurim/kde_protocols.h"
++
++#include "appmenu-server-protocol.h"
++#include "blur-server-protocol.h"
++#include "layer/layer_surface.h"
++#include "plasma-window-management-server-protocol.h"
++#include "server/server.h"
++#include "view/view.h"
++#include "wlr.h"
++
++#include <algorithm>
++#include <array>
++#include <fstream>
++#include <map>
++#include <set>
++#include <string>
++#include <sys/stat.h>
++#include <unordered_map>
++#include <vector>
++
++namespace gurim {
++
++  using umbriel::View;
++
++  namespace {
++    // Só o administrador escreve aqui: um caminho de programa por linha.
++    constexpr const char* kAllowedFile = "/usr/share/gurim-desktop/autorizados";
++    constexpr const char* kWindowManagement = "org_kde_plasma_window_management";
++
++    // Ver e controlar outras janelas, a tela, a área de transferência e o teclado: só para quem está na lista.
++    constexpr std::array<std::string_view, 16> kSensitive = {
++        "zwlr_foreign_toplevel_manager_v1", "ext_foreign_toplevel_list_v1", "zwlr_screencopy_manager_v1",
++        "ext_image_copy_capture_manager_v1", "ext_output_image_capture_source_manager_v1",
++        "ext_foreign_toplevel_image_capture_source_manager_v1", "zwlr_export_dmabuf_manager_v1",
++        "zwlr_data_control_manager_v1", "ext_data_control_manager_v1", "zwp_virtual_keyboard_manager_v1",
++        "zwlr_virtual_pointer_manager_v1", "zwp_input_method_manager_v2", "zwlr_output_manager_v1",
++        "zwlr_output_power_manager_v1", "zwlr_gamma_control_manager_v1", "ext_session_lock_manager_v1",
++    };
++
++    struct FileId {
++      dev_t device = 0;
++      ino_t inode = 0;
++      auto operator<=>(const FileId&) const = default;
++    };
++
++    bool trustedOwner(uid_t owner) {
++#ifdef GURIM_TEST_OWNERS
++      // Só na caixa de testes, onde os arquivos do root aparecem com outro dono. O pacote nunca liga isto.
++      return owner == 0 || owner == 65534 || owner == 1000;
++#else
++      return owner == 0;
++#endif
++    }
++
++    bool trustedFile(const char* path, struct stat& info) {
++      return stat(path, &info) == 0 && S_ISREG(info.st_mode) && trustedOwner(info.st_uid) && (info.st_mode & (S_IWGRP | S_IWOTH)) == 0;
++    }
++
++    // Compara o arquivo em si (disco e número), não o nome: dentro de um Flatpak qualquer um pode se chamar
++    // /usr/bin/ilha.
++    bool clientAllowed(const wl_client* client) {
++      pid_t pid = 0;
++      wl_client_get_credentials(const_cast<wl_client*>(client), &pid, nullptr, nullptr);
++      struct stat program {};
++      struct stat list {};
++      // Lista ausente ou que outra pessoa possa ter escrito: ninguém passa.
++      if (!trustedFile(kAllowedFile, list)
++          || pid <= 0
++          || stat(("/proc/" + std::to_string(pid) + "/exe").c_str(), &program) != 0) {
++        return false;
++      }
++      std::ifstream file(kAllowedFile);
++      std::string line;
++      while (std::getline(file, line)) {
++        struct stat allowed {};
++        if (!line.empty()
++            && line.front() == '/'
++            && trustedFile(line.c_str(), allowed)
++            && allowed.st_dev == program.st_dev
++            && allowed.st_ino == program.st_ino) {
++          return true;
++        }
++      }
++      return false;
++    }
++
++    // A decisão vale pela vida da conexão: o filtro é consultado ao anunciar e ao usar.
++    struct ClientEntry {
++      wl_listener destroy{};
++      bool allowed = false;
++    };
++    std::unordered_map<const wl_client*, std::unique_ptr<ClientEntry>>& clients() {
++      static std::unordered_map<const wl_client*, std::unique_ptr<ClientEntry>> map;
++      return map;
++    }
++    bool remembered(const wl_client* client) {
++      if (const auto found = clients().find(client); found != clients().end()) {
++        return found->second->allowed;
++      }
++      auto entry = std::make_unique<ClientEntry>();
++      entry->allowed = clientAllowed(client);
++      entry->destroy.notify = [](wl_listener* listener, void* data) {
++        wl_list_remove(&listener->link);
++        clients().erase(static_cast<const wl_client*>(data));
++      };
++      wl_client_add_destroy_listener(const_cast<wl_client*>(client), &entry->destroy);
++      return clients().emplace(client, std::move(entry)).first->second->allowed;
++    }
++
++    void destroyResource(wl_client*, wl_resource* resource) { wl_resource_destroy(resource); }
++  } // namespace
++
++  Access protocolAccess(const wl_client* client, std::string_view interface) {
++    if (interface == "org_kde_kwin_blur_manager" || interface == "org_kde_kwin_appmenu_manager") {
++      return Access::Allow; // só descrevem a própria janela de quem pede
++    }
++    if (interface == "ext_background_effect_manager_v1") {
++      // O KWindowSystem (visto no 6.24) derruba o app ao desligar o vidro por aqui: solta uma região que não criou.
++      // Sem este, os apps pedem o vidro pelo protocolo do KDE, que faz o mesmo.
++      return Access::Deny;
++    }
++    if (interface == kWindowManagement) {
++      return remembered(client) ? Access::Allow : Access::Deny;
++    }
++    if (std::ranges::find(kSensitive, interface) != kSensitive.end()) {
++      return remembered(client) ? Access::Pass : Access::Deny;
++    }
++    return Access::Pass;
++  }
++
++  struct KdeProtocols::Impl {
++    // ---- vidro ----
++    struct Blur {
++      Impl* impl = nullptr;
++      wlr_surface* surface = nullptr;
++      wl_resource* resource = nullptr; // o pedido em vigor; um novo toma o lugar dele
++      pixman_region32_t next{}, ready{}, current{}, shifted{};
++      bool hasNext = false, hasReady = false, active = false; // sem região: a janela inteira
++      bool changed = false, activeReady = false, whole = true, wholeNext = true, wholeReady = true;
++      wl_listener commit{}, destroy{};
++    };
++    // ---- menu global ----
++    struct Menu {
++      Impl* impl = nullptr;
++      wlr_surface* surface = nullptr;
++      wl_resource* resource = nullptr;
++      std::string service, path;
++      wl_listener destroy{};
++    };
++    // ---- janelas ----
++    struct Window {
++      std::string uuid, title, app, service, path;
++      uint32_t number = 0, state = 0, pid = 0;
++      wlr_box box{};
++      std::vector<wl_resource*> resources;
++    };
++    struct WindowRef { // o que cada resource de janela guarda; sobrevive ao fechamento dela
++      Impl* impl = nullptr;
++      std::string uuid;
++    };
++
++    umbriel::Server& server;
++    wl_display* display;
++    wl_global *blurGlobal = nullptr, *menuGlobal = nullptr, *windowGlobal = nullptr;
++    wl_event_source* idle = nullptr;
++    std::unordered_map<wlr_surface*, std::unique_ptr<Blur>> blurs;
++    std::unordered_map<wlr_surface*, std::unique_ptr<Menu>> menus;
++    std::map<std::string, Window> windows;
++    std::vector<std::string> order;
++    std::vector<wl_resource*> managers;
++    std::set<WindowRef*> refs;
++    uint32_t nextNumber = 1;
++
++    Impl(umbriel::Server& s, wl_display* d) : server(s), display(d) {
++      blurGlobal = wl_global_create(display, &org_kde_kwin_blur_manager_interface, 1, this, bindBlur);
++      menuGlobal = wl_global_create(display, &org_kde_kwin_appmenu_manager_interface, 2, this, bindMenu);
++      windowGlobal = wl_global_create(display, &org_kde_plasma_window_management_interface, 16, this, bindWindows);
++    }
++
++    ~Impl() {
++      if (idle != nullptr) {
++        wl_event_source_remove(idle);
++      }
++      for (wl_global* global : {blurGlobal, menuGlobal, windowGlobal}) {
++        if (global != nullptr) {
++          wl_global_destroy(global);
++        }
++      }
++      while (!blurs.empty()) {
++        dropBlur(blurs.begin()->second.get());
++      }
++      while (!menus.empty()) {
++        dropMenu(menus.begin()->second.get());
++      }
++      for (wl_resource* manager : managers) {
++        wl_resource_set_user_data(manager, nullptr);
++      }
++      for (WindowRef* ref : refs) {
++        ref->impl = nullptr;
++      }
++    }
++
++    // ===== vidro =====
++    void dropBlur(Blur* blur) {
++      if (blur->resource != nullptr) {
++        wl_resource_set_user_data(blur->resource, nullptr);
++      }
++      wl_list_remove(&blur->commit.link);
++      wl_list_remove(&blur->destroy.link);
++      for (pixman_region32_t* region : {&blur->next, &blur->ready, &blur->current, &blur->shifted}) {
++        pixman_region32_fini(region);
++      }
++      blurs.erase(blur->surface);
++    }
++
++    // O pedido vale a partir do próximo quadro da janela (client_commit vem antes de o Umbriel tratar o quadro).
++    static void blurCommit(wl_listener* listener, void*) {
++      Blur* blur = wl_container_of(listener, blur, commit);
++      if (!blur->changed) {
++        return;
++      }
++      blur->changed = false;
++      blur->active = blur->activeReady;
++      blur->whole = blur->wholeReady;
++      pixman_region32_copy(&blur->current, &blur->ready);
++    }
++
++    static void blurSurfaceGone(wl_listener* listener, void*) {
++      Blur* blur = wl_container_of(listener, blur, destroy);
++      blur->impl->dropBlur(blur);
++    }
++
++    Blur* blurFor(wlr_surface* surface, bool create) {
++      if (const auto found = blurs.find(surface); found != blurs.end()) {
++        return found->second.get();
++      }
++      if (!create) {
++        return nullptr;
++      }
++      auto owned = std::make_unique<Blur>();
++      Blur* blur = owned.get();
++      blur->impl = this;
++      blur->surface = surface;
++      for (pixman_region32_t* region : {&blur->next, &blur->ready, &blur->current, &blur->shifted}) {
++        pixman_region32_init(region);
++      }
++      blur->commit.notify = blurCommit;
++      wl_signal_add(&surface->events.client_commit, &blur->commit);
++      blur->destroy.notify = blurSurfaceGone;
++      wl_signal_add(&surface->events.destroy, &blur->destroy);
++      blurs.emplace(surface, std::move(owned));
++      return blur;
++    }
++
++    void clearBlur(Blur* blur) {
++      blur->activeReady = false;
++      blur->changed = true;
++    }
++
++    static void blurSetRegion(wl_client*, wl_resource* resource, wl_resource* region) {
++      auto* blur = static_cast<Blur*>(wl_resource_get_user_data(resource));
++      if (blur == nullptr) {
++        return;
++      }
++      blur->wholeNext = region == nullptr;
++      pixman_region32_clear(&blur->next);
++      if (region != nullptr) {
++        pixman_region32_copy(&blur->next, wlr_region_from_resource(region));
++      }
++    }
++
++    static void blurApply(wl_client*, wl_resource* resource) {
++      auto* blur = static_cast<Blur*>(wl_resource_get_user_data(resource));
++      if (blur == nullptr) {
++        return;
++      }
++      pixman_region32_copy(&blur->ready, &blur->next);
++      blur->wholeReady = blur->wholeNext;
++      blur->activeReady = true;
++      blur->changed = true;
++    }
++
++    static void blurGone(wl_resource* resource) {
++      if (auto* blur = static_cast<Blur*>(wl_resource_get_user_data(resource)); blur != nullptr) {
++        blur->resource = nullptr;
++        blur->impl->clearBlur(blur);
++      }
++    }
++
++    static void createBlur(wl_client* client, wl_resource* manager, uint32_t id, wl_resource* surfaceResource) {
++      static const struct org_kde_kwin_blur_interface methods = {
++          .commit = blurApply, .set_region = blurSetRegion, .release = destroyResource
++      };
++      auto* impl = static_cast<Impl*>(wl_resource_get_user_data(manager));
++      wl_resource* resource = wl_resource_create(client, &org_kde_kwin_blur_interface, 1, id);
++      if (resource == nullptr) {
++        wl_client_post_no_memory(client);
++        return;
++      }
++      Blur* blur = impl->blurFor(wlr_surface_from_resource(surfaceResource), true);
++      if (blur->resource != nullptr) {
++        wl_resource_set_user_data(blur->resource, nullptr); // o anterior perde a vez, sem piscar
++      }
++      blur->resource = resource;
++      blur->wholeNext = true;
++      pixman_region32_clear(&blur->next);
++      wl_resource_set_implementation(resource, &methods, blur, blurGone);
++    }
++
++    static void unsetBlur(wl_client*, wl_resource* manager, wl_resource* surfaceResource) {
++      auto* impl = static_cast<Impl*>(wl_resource_get_user_data(manager));
++      if (Blur* blur = impl->blurFor(wlr_surface_from_resource(surfaceResource), false); blur != nullptr) {
++        impl->clearBlur(blur);
++      }
++    }
++
++    static void bindBlur(wl_client* client, void* data, uint32_t, uint32_t id) {
++      static const struct org_kde_kwin_blur_manager_interface methods = {.create = createBlur, .unset = unsetBlur};
++      wl_resource* resource = wl_resource_create(client, &org_kde_kwin_blur_manager_interface, 1, id);
++      if (resource == nullptr) {
++        wl_client_post_no_memory(client);
++        return;
++      }
++      wl_resource_set_implementation(resource, &methods, data, nullptr);
++    }
++
++    // ===== menu global =====
++    void dropMenu(Menu* menu) {
++      if (menu->resource != nullptr) {
++        wl_resource_set_user_data(menu->resource, nullptr);
++      }
++      wl_list_remove(&menu->destroy.link);
++      menus.erase(menu->surface);
++      schedule();
++    }
++
++    static void menuAddress(wl_client*, wl_resource* resource, const char* service, const char* path) {
++      if (auto* menu = static_cast<Menu*>(wl_resource_get_user_data(resource)); menu != nullptr) {
++        menu->service = std::string(service).substr(0, 255);
++        menu->path = std::string(path).substr(0, 255);
++        menu->impl->schedule();
++      }
++    }
++
++    static void createMenu(wl_client* client, wl_resource* manager, uint32_t id, wl_resource* surfaceResource) {
++      static const struct org_kde_kwin_appmenu_interface methods = {
++          .set_address = menuAddress, .release = destroyResource
++      };
++      auto* impl = static_cast<Impl*>(wl_resource_get_user_data(manager));
++      wl_resource* resource =
++          wl_resource_create(client, &org_kde_kwin_appmenu_interface, wl_resource_get_version(manager), id);
++      if (resource == nullptr) {
++        wl_client_post_no_memory(client);
++        return;
++      }
++      wlr_surface* surface = wlr_surface_from_resource(surfaceResource);
++      if (const auto found = impl->menus.find(surface); found != impl->menus.end()) {
++        impl->dropMenu(found->second.get());
++      }
++      auto owned = std::make_unique<Menu>();
++      Menu* menu = owned.get();
++      menu->impl = impl;
++      menu->surface = surface;
++      menu->resource = resource;
++      menu->destroy.notify = [](wl_listener* listener, void*) {
++        Menu* gone = wl_container_of(listener, gone, destroy);
++        gone->impl->dropMenu(gone);
++      };
++      wl_signal_add(&surface->events.destroy, &menu->destroy);
++      impl->menus.emplace(surface, std::move(owned));
++      wl_resource_set_implementation(resource, &methods, menu, [](wl_resource* gone) {
++        if (auto* m = static_cast<Menu*>(wl_resource_get_user_data(gone)); m != nullptr) {
++          m->resource = nullptr;
++          m->impl->dropMenu(m);
++        }
++      });
++    }
++
++    static void bindMenu(wl_client* client, void* data, uint32_t version, uint32_t id) {
++      static const struct org_kde_kwin_appmenu_manager_interface methods = {
++          .create = createMenu, .release = destroyResource
++      };
++      wl_resource* resource =
++          wl_resource_create(client, &org_kde_kwin_appmenu_manager_interface, static_cast<int>(version), id);
++      if (resource == nullptr) {
++        wl_client_post_no_memory(client);
++        return;
++      }
++      wl_resource_set_implementation(resource, &methods, data, nullptr);
++    }
++
++    // ===== janelas =====
++    View* viewOf(const std::string& uuid) const {
++      for (const auto& view : server.views()) {
++        if (view != nullptr && view->mapped() && view->extForeignIdentifier() != nullptr
++            && uuid == view->extForeignIdentifier()) {
++          return view.get();
++        }
++      }
++      return nullptr;
++    }
++
++    static uint32_t stateOf(const View& view) {
++      uint32_t state = ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_CLOSEABLE
++          | ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MAXIMIZABLE | ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_FULLSCREENABLE
++          | ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MOVABLE | ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_RESIZABLE;
++      const auto add = [&state](bool on, uint32_t flag) { state |= on ? flag : 0U; };
++      add(view.activated(), ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE);
++      add(view.minimized(), ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MINIMIZED);
++      add(view.minimizable(), ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MINIMIZABLE);
++      add(view.scheduledMaximized() || view.maximizedToEdges(), ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MAXIMIZED);
++      add(view.scheduledFullscreen(), ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_FULLSCREEN);
++      add(view.urgent(), ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_DEMANDS_ATTENTION);
++      add(view.pinned(), ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_KEEP_ABOVE);
++      return state;
++    }
++
++    Window describe(const View& view) const {
++      Window w;
++      w.uuid = view.extForeignIdentifier();
++      w.title = view.title() != nullptr ? view.title() : "";
++      // Um evento do Wayland cabe em 4 KiB: um título enorme derrubaria quem acompanha.
++      if (w.title.size() > 1000) {
++        w.title.resize(1000);
++        while (!w.title.empty() && (static_cast<unsigned char>(w.title.back()) & 0xC0U) == 0x80U) {
++          w.title.pop_back();
++        }
++        if (!w.title.empty() && static_cast<unsigned char>(w.title.back()) >= 0xC0U) {
++          w.title.pop_back();
++        }
++      }
++      w.app = std::string(view.appId() != nullptr ? view.appId() : "").substr(0, 255);
++      w.state = stateOf(view);
++      w.pid = static_cast<uint32_t>(std::max<pid_t>(view.pid(), 0));
++      const wlr_box& geometry = view.geometryBox();
++      w.box = {view.layoutX(), view.layoutY(), std::max(geometry.width, 0), std::max(geometry.height, 0)};
++      if (const auto menu = menus.find(view.rootSurface()); menu != menus.end()) {
++        w.service = menu->second->service;
++        w.path = menu->second->path;
++      }
++      return w;
++    }
++
++    static void sendMenu(wl_resource* r, const Window& w) {
++      if (wl_resource_get_version(r) >= ORG_KDE_PLASMA_WINDOW_APPLICATION_MENU_SINCE_VERSION) {
++        org_kde_plasma_window_send_application_menu(r, w.service.c_str(), w.path.c_str());
++      }
++    }
++    static void sendBox(wl_resource* r, const Window& w) {
++      if (wl_resource_get_version(r) >= ORG_KDE_PLASMA_WINDOW_GEOMETRY_SINCE_VERSION) {
++        org_kde_plasma_window_send_geometry(
++            r, w.box.x, w.box.y, static_cast<uint32_t>(w.box.width), static_cast<uint32_t>(w.box.height)
++        );
++      }
++    }
++
++    void sendStacking(wl_resource* manager) const {
++      if (wl_resource_get_version(manager) < ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STACKING_ORDER_UUID_CHANGED_SINCE_VERSION) {
++        return;
++      }
++      std::string list;
++      for (const std::string& uuid : order) {
++        if (list.size() + uuid.size() > 3500) {
++          break;
++        }
++        list += (list.empty() ? "" : ";") + uuid;
++      }
++      org_kde_plasma_window_management_send_stacking_order_uuid_changed(manager, list.c_str());
++    }
++
++    static void announce(wl_resource* manager, const Window& w) {
++      if (wl_resource_get_version(manager) >= ORG_KDE_PLASMA_WINDOW_MANAGEMENT_WINDOW_WITH_UUID_SINCE_VERSION) {
++        org_kde_plasma_window_management_send_window_with_uuid(manager, w.number, w.uuid.c_str());
++      } else {
++        org_kde_plasma_window_management_send_window(manager, w.number);
++      }
++    }
++
++    void sync() {
++      std::map<std::string, Window> now;
++      std::vector<std::string> newOrder;
++      for (const auto& view : server.views()) {
++        if (view == nullptr || !view->mapped() || view->extForeignIdentifier() == nullptr) {
++          continue;
++        }
++        Window w = describe(*view);
++        newOrder.push_back(w.uuid);
++        now.emplace(w.uuid, std::move(w));
++      }
++      for (auto it = windows.begin(); it != windows.end();) {
++        if (now.contains(it->first)) {
++          ++it;
++          continue;
++        }
++        for (wl_resource* r : it->second.resources) {
++          org_kde_plasma_window_send_unmapped(r);
++        }
++        it = windows.erase(it);
++      }
++      for (auto& [uuid, fresh] : now) {
++        const auto found = windows.find(uuid);
++        if (found == windows.end()) {
++          fresh.number = nextNumber++;
++          const Window& added = windows.emplace(uuid, std::move(fresh)).first->second;
++          for (wl_resource* manager : managers) {
++            announce(manager, added);
++          }
++          continue;
++        }
++        Window& old = found->second;
++        for (wl_resource* r : old.resources) {
++          if (old.title != fresh.title) {
++            org_kde_plasma_window_send_title_changed(r, fresh.title.c_str());
++          }
++          if (old.app != fresh.app) {
++            org_kde_plasma_window_send_app_id_changed(r, fresh.app.c_str());
++          }
++          if (old.state != fresh.state) {
++            org_kde_plasma_window_send_state_changed(r, fresh.state);
++          }
++          if (!wlr_box_equal(&old.box, &fresh.box)) {
++            sendBox(r, fresh);
++          }
++          if (old.service != fresh.service || old.path != fresh.path) {
++            sendMenu(r, fresh);
++          }
++        }
++        fresh.number = old.number;
++        fresh.resources = std::move(old.resources);
++        old = std::move(fresh);
++      }
++      if (newOrder != order) {
++        order = std::move(newOrder);
++        for (wl_resource* manager : managers) {
++          sendStacking(manager);
++        }
++      }
++    }
++
++    void schedule() {
++      if (idle == nullptr) {
++        idle = wl_event_loop_add_idle(
++            wl_display_get_event_loop(display),
++            [](void* data) {
++              auto* impl = static_cast<Impl*>(data);
++              impl->idle = nullptr;
++              impl->sync();
++            },
++            this
++        );
++      }
++    }
++
++    static View* target(wl_resource* resource) {
++      auto* ref = static_cast<WindowRef*>(wl_resource_get_user_data(resource));
++      return ref->impl != nullptr ? ref->impl->viewOf(ref->uuid) : nullptr;
++    }
++    static umbriel::Server& serverOf(wl_resource* resource) {
++      return static_cast<WindowRef*>(wl_resource_get_user_data(resource))->impl->server;
++    }
++
++    static void setState(wl_client*, wl_resource* resource, uint32_t flags, uint32_t state) {
++      View* view = target(resource);
++      if (view == nullptr || serverOf(resource).sessionLocked()) {
++        return;
++      }
++      if ((flags & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MINIMIZED) != 0) {
++        if ((state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MINIMIZED) != 0) {
++          view->requestMinimize();
++        } else {
++          view->setMinimized(false);
++        }
++      }
++      if ((flags & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MAXIMIZED) != 0) {
++        view->setMaximizedLikeClientRequest((state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MAXIMIZED) != 0);
++      }
++      if ((flags & state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE) != 0) {
++        view->setMinimized(false);
++        serverOf(resource).focusView(view, umbriel::FocusReason::ForeignActivation);
++      }
++    }
++
++    static void setMinimizedGeometry(
++        wl_client*, wl_resource* resource, wl_resource* panel, uint32_t x, uint32_t y, uint32_t width, uint32_t height
++    ) {
++      View* view = target(resource);
++      umbriel::LayerSurface* layer = umbriel::LayerSurface::fromSurface(wlr_surface_from_resource(panel));
++      constexpr uint32_t kLimit = 16384;
++      if (view == nullptr || layer == nullptr || layer->scene() == nullptr
++          || x > kLimit || y > kLimit || width > kLimit || height > kLimit) {
++        return;
++      }
++      int originX = 0;
++      int originY = 0;
++      wlr_scene_node_coords(&layer->scene()->tree->node, &originX, &originY);
++      view->setMinimizeTarget(wlr_box{
++          originX + static_cast<int>(x), originY + static_cast<int>(y), static_cast<int>(width), static_cast<int>(height)
++      });
++    }
++
++    static void unsetMinimizedGeometry(wl_client*, wl_resource* resource, wl_resource*) {
++      if (View* view = target(resource); view != nullptr) {
++        view->setMinimizeTarget(std::nullopt);
++      }
++    }
++
++    static void closeWindow(wl_client*, wl_resource* resource) {
++      if (View* view = target(resource); view != nullptr && !serverOf(resource).sessionLocked()) {
++        view->requestClose();
++      }
++    }
++
++    static void windowResourceGone(wl_resource* resource) {
++      auto* ref = static_cast<WindowRef*>(wl_resource_get_user_data(resource));
++      if (ref->impl != nullptr) {
++        if (const auto found = ref->impl->windows.find(ref->uuid); found != ref->impl->windows.end()) {
++          std::erase(found->second.resources, resource);
++        }
++        ref->impl->refs.erase(ref);
++      }
++      delete ref;
++    }
++
++    void createWindow(wl_client* client, wl_resource* manager, uint32_t id, Window* window) {
++      static const struct org_kde_plasma_window_interface methods = {
++          .set_state = setState,
++          .set_virtual_desktop = [](wl_client*, wl_resource*, uint32_t) {},
++          .set_minimized_geometry = setMinimizedGeometry,
++          .unset_minimized_geometry = unsetMinimizedGeometry,
++          .close = closeWindow,
++          .request_move = [](wl_client*, wl_resource*) {},
++          .request_resize = [](wl_client*, wl_resource*) {},
++          .destroy = destroyResource,
++          .get_icon = [](wl_client*, wl_resource*, int32_t fd) { ::close(fd); },
++          .request_enter_virtual_desktop = [](wl_client*, wl_resource*, const char*) {},
++          .request_enter_new_virtual_desktop = [](wl_client*, wl_resource*) {},
++          .request_leave_virtual_desktop = [](wl_client*, wl_resource*, const char*) {},
++          .request_enter_activity = [](wl_client*, wl_resource*, const char*) {},
++          .request_leave_activity = [](wl_client*, wl_resource*, const char*) {},
++          .send_to_output = [](wl_client*, wl_resource*, wl_resource*) {},
++      };
++      wl_resource* r = wl_resource_create(client, &org_kde_plasma_window_interface, wl_resource_get_version(manager), id);
++      if (r == nullptr) {
++        wl_client_post_no_memory(client);
++        return;
++      }
++      auto* ref = new WindowRef{this, window != nullptr ? window->uuid : std::string{}};
++      refs.insert(ref);
++      wl_resource_set_implementation(r, &methods, ref, windowResourceGone);
++      if (window == nullptr) {
++        org_kde_plasma_window_send_unmapped(r); // fechou entre o aviso e o pedido
++        return;
++      }
++      window->resources.push_back(r);
++      const int version = wl_resource_get_version(r);
++      org_kde_plasma_window_send_title_changed(r, window->title.c_str());
++      org_kde_plasma_window_send_app_id_changed(r, window->app.c_str());
++      if (window->pid != 0) {
++        org_kde_plasma_window_send_pid_changed(r, window->pid);
++      }
++      if (version >= ORG_KDE_PLASMA_WINDOW_RESOURCE_NAME_CHANGED_SINCE_VERSION) {
++        org_kde_plasma_window_send_resource_name_changed(r, window->app.c_str());
++      }
++      org_kde_plasma_window_send_state_changed(r, window->state);
++      sendBox(r, *window);
++      if (!window->service.empty()) {
++        sendMenu(r, *window);
++      }
++      if (version >= ORG_KDE_PLASMA_WINDOW_INITIAL_STATE_SINCE_VERSION) {
++        org_kde_plasma_window_send_initial_state(r);
++      }
++    }
++
++    static void getWindow(wl_client* client, wl_resource* manager, uint32_t id, uint32_t number) {
++      auto* impl = static_cast<Impl*>(wl_resource_get_user_data(manager));
++      Window* window = nullptr;
++      for (auto& [uuid, candidate] : impl->windows) {
++        window = candidate.number == number ? &candidate : window;
++      }
++      impl->createWindow(client, manager, id, window);
++    }
++    static void getWindowByUuid(wl_client* client, wl_resource* manager, uint32_t id, const char* uuid) {
++      auto* impl = static_cast<Impl*>(wl_resource_get_user_data(manager));
++      const auto found = impl->windows.find(uuid);
++      impl->createWindow(client, manager, id, found != impl->windows.end() ? &found->second : nullptr);
++    }
++
++    static void bindWindows(wl_client* client, void* data, uint32_t version, uint32_t id) {
++      static const struct org_kde_plasma_window_management_interface methods = {
++          .show_desktop = [](wl_client*, wl_resource*, uint32_t) {},
++          .get_window = getWindow,
++          .get_window_by_uuid = getWindowByUuid,
++          .get_stacking_order = [](wl_client*, wl_resource*, uint32_t) {}, // versão 17: não anunciada
++      };
++      auto* impl = static_cast<Impl*>(data);
++      wl_resource* manager =
++          wl_resource_create(client, &org_kde_plasma_window_management_interface, static_cast<int>(version), id);
++      if (manager == nullptr) {
++        wl_client_post_no_memory(client);
++        return;
++      }
++      wl_resource_set_implementation(manager, &methods, impl, [](wl_resource* gone) {
++        if (auto* owner = static_cast<Impl*>(wl_resource_get_user_data(gone)); owner != nullptr) {
++          std::erase(owner->managers, gone);
++        }
++      });
++      impl->managers.push_back(manager);
++      for (const auto& [uuid, window] : impl->windows) {
++        announce(manager, window);
++      }
++      impl->sendStacking(manager);
++    }
++  };
++
++  KdeProtocols::KdeProtocols(umbriel::Server& server, wl_display* display)
++      : m_impl(std::make_unique<Impl>(server, display)) {}
++  KdeProtocols::~KdeProtocols() = default;
++
++  const pixman_region32_t* KdeProtocols::blurRegion(wlr_surface* surface) {
++    Impl::Blur* blur = m_impl->blurFor(surface, false);
++    if (blur == nullptr || !blur->active) {
++      return nullptr;
++    }
++    // Como no KWin, a região conta do canto da janela, sem a sombra que o app desenha em volta.
++    wlr_box geometry{0, 0, surface->current.width, surface->current.height};
++    if (wlr_xdg_surface* xdg = wlr_xdg_surface_try_from_wlr_surface(surface); xdg != nullptr && !wlr_box_empty(&xdg->geometry)) {
++      geometry = xdg->geometry;
++    }
++    pixman_region32_clear(&blur->shifted);
++    if (blur->whole) {
++      pixman_region32_union_rect(
++          &blur->shifted, &blur->shifted, geometry.x, geometry.y, static_cast<unsigned>(std::max(geometry.width, 0)),
++          static_cast<unsigned>(std::max(geometry.height, 0))
++      );
++    } else {
++      pixman_region32_copy(&blur->shifted, &blur->current);
++      pixman_region32_translate(&blur->shifted, geometry.x, geometry.y);
++    }
++    return &blur->shifted;
++  }
++
++  void KdeProtocols::scheduleWindows() { m_impl->schedule(); }
++
++} // namespace gurim
+diff --git a/src/gurim/kde_protocols.h b/src/gurim/kde_protocols.h
+new file mode 100644
+index 0000000..95c94ba
+--- /dev/null
++++ b/src/gurim/kde_protocols.h
+@@ -0,0 +1,40 @@
++#pragma once
++// Gurim Desktop: as três línguas do KDE que a Gurim Shell e os apps usam: vidro (org_kde_kwin_blur), janelas
++// (org_kde_plasma_window_management) e menu global (org_kde_kwin_appmenu). Fica fora do código do Umbriel para as
++// atualizações dele entrarem sem conflito.
++#include <memory>
++#include <pixman.h>
++#include <string_view>
++
++struct wl_client;
++struct wl_display;
++struct wlr_surface;
++
++namespace umbriel {
++  class Server;
++}
++
++namespace gurim {
++
++  // Decisão sobre um protocolo sensível: `Pass` deixa a regra normal do Umbriel decidir.
++  enum class Access { Pass, Allow, Deny };
++  Access protocolAccess(const wl_client* client, std::string_view interface);
++
++  class KdeProtocols {
++  public:
++    KdeProtocols(umbriel::Server& server, wl_display* display);
++    ~KdeProtocols();
++    KdeProtocols(const KdeProtocols&) = delete;
++    KdeProtocols& operator=(const KdeProtocols&) = delete;
++
++    // Região de vidro pedida pela superfície, nas coordenadas dela; nullptr sem pedido.
++    const pixman_region32_t* blurRegion(wlr_surface* surface);
++    // Algo mudou nas janelas: avisa quem acompanha, uma vez, na próxima volta do laço.
++    void scheduleWindows();
++
++  private:
++    struct Impl;
++    std::unique_ptr<Impl> m_impl;
++  };
++
++} // namespace gurim
+diff --git a/src/input/cursor_button.cpp b/src/input/cursor_button.cpp
+index 93ac63c..9a401d7 100644
+--- a/src/input/cursor_button.cpp
++++ b/src/input/cursor_button.cpp
+@@ -503,6 +503,9 @@ namespace umbriel {
+ 
+     m_server->seat()->notifyPointerModifiers();
+     const uint32_t serial = wlr_seat_pointer_notify_button(seat, timeMsec, button, WL_POINTER_BUTTON_STATE_PRESSED);
++    if (View* pressed = surface != nullptr ? View::fromSurface(surface) : nullptr; pressed != nullptr) {
++      pressed->ping();
++    }
+     if (serial != 0 && seat->pointer_state.button_count == 1) {
+       m_clientPointerPress = ClientPointerPress{.button = button, .serial = serial, .x = m_cursor->x, .y = m_cursor->y};
+     }
+diff --git a/src/input/keyboard.cpp b/src/input/keyboard.cpp
+index e7d6bf0..0fc20c3 100644
+--- a/src/input/keyboard.cpp
++++ b/src/input/keyboard.cpp
+@@ -15,6 +15,7 @@
+ #include "server/keyboards.h"
+ #include "server/overlays.h"
+ #include "server/server.h"
++#include "view/view.h"
+ #include "wlr.h"
+ 
+ #include <algorithm>
+@@ -502,6 +503,12 @@ namespace umbriel {
+         if (!overviewOwnsKeyboard) {
+           wlr_seat_set_keyboard(seat, m_keyboard);
+           wlr_seat_keyboard_notify_key(seat, event->time_msec, event->keycode, event->state);
++          if (wlr_surface* typed = seat->keyboard_state.focused_surface;
++              typed != nullptr && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
++            if (View* view = View::fromSurface(typed); view != nullptr) {
++              view->ping();
++            }
++          }
+         }
+       }
+     }
+diff --git a/src/scene/effect_registry.cpp b/src/scene/effect_registry.cpp
+index a8fe7f7..73240c6 100644
+--- a/src/scene/effect_registry.cpp
++++ b/src/scene/effect_registry.cpp
+@@ -69,6 +69,45 @@ vec4 animation(vec2 uv) {
+   return umbriel_sample(source * (1.0 - 2.0 * umbriel_expand) + umbriel_expand);
+ })";
+ 
++    // Gurim Desktop: the lamp. `lamp_icon` is the icon's box in window fractions (left, top, right, bottom) and
++    // `lamp_axis` the side it lies on: 0 below, 1 above, 2 right, 3 left. The sides bend toward the icon first and the
++    // rows then slide into it. The inverse is closed form, so each fragment takes one sample.
++    constexpr const char* kLamp = R"(uniform vec4 lamp_icon;
++uniform float lamp_axis;
++vec2 lamp_turn(vec2 p) {
++  if (lamp_axis > 2.5) return vec2(p.y, 1.0 - p.x);
++  if (lamp_axis > 1.5) return vec2(p.y, p.x);
++  if (lamp_axis > 0.5) return vec2(p.x, 1.0 - p.y);
++  return p;
++}
++vec2 lamp_back(vec2 p) {
++  if (lamp_axis > 2.5) return vec2(1.0 - p.y, p.x);
++  if (lamp_axis > 1.5) return vec2(p.y, p.x);
++  if (lamp_axis > 0.5) return vec2(p.x, 1.0 - p.y);
++  return p;
++}
++vec4 animation(vec2 uv) {
++  vec2 inner = lamp_turn((uv - umbriel_expand) / (1.0 - 2.0 * umbriel_expand));
++  vec2 a = lamp_turn(lamp_icon.xy);
++  vec2 b = lamp_turn(lamp_icon.zw);
++  float near = max(min(a.y, b.y), 0.05);
++  float left = min(a.x, b.x);
++  float right = max(a.x, b.x);
++  float gone = 1.0 - umbriel_clamped_progress;
++  float bend = smoothstep(0.0, 0.45, gone);
++  float fall = clamp((gone - 0.12) / 0.88, 0.0, 1.0);
++  fall = fall * fall * (3.0 - 2.0 * fall);
++  if (inner.y < 0.0 || inner.y > max(near, 1.0 - gone * 4.0)) return vec4(0.0);
++  float along = clamp(inner.y / near, 0.0, 1.0);
++  float curve = bend * along * along * (3.0 - 2.0 * along);
++  float l = mix(0.0, left, curve);
++  float r = mix(1.0, right, curve);
++  vec2 source = vec2((inner.x - l) / max(r - l, 1e-4), inner.y - fall * near);
++  if (source.x < 0.0 || source.x > 1.0 || source.y < 0.0 || source.y > 1.0) return vec4(0.0);
++  return umbriel_sample(lamp_back(source) * (1.0 - 2.0 * umbriel_expand) + umbriel_expand)
++      * (1.0 - smoothstep(0.93, 1.0, gone));
++})";
++
+     // Slide keeps per-buffer alpha: its opacity curve differs from the lifecycle progress.
+     bool builtinFadeApplies(const Config::Animation& settings, AnimationEvent event) {
+       return settings.enabled
+@@ -327,6 +366,19 @@ vec4 animation(vec2 uv) {
+         fx_effect_shader_set_bounded(m_deformation.get(), true);
+       }
+     }
++    // Depois de pronto fica: trocar o estilo com uma janela no meio do caminho não pode tirar o efeito dela.
++    if (settings.animation.enabled && settings.animation.windowsMinimize.style == "lamp" && !m_lampCompiled) {
++      m_lampCompiled = true;
++      m_lamp = {
++          fx_effect_shader_create(m_renderer, FX_EFFECT_ANIMATION, kLamp, "animation.windows_minimize"),
++          fx_effect_shader_unref
++      };
++      if (m_lamp == nullptr) {
++        kLog.error("the lamp program failed to compile; minimizing uses the dock style");
++      } else {
++        fx_effect_shader_set_bounded(m_lamp.get(), true);
++      }
++    }
+     syncLightLayer();
+     applyOutputEffects();
+     for (const auto& output : m_server->outputs()) {
+@@ -439,6 +491,8 @@ vec4 animation(vec2 uv) {
+   }
+ 
+   void EffectRegistry::dropDeformation() {
++    m_lamp.reset();
++    m_lampCompiled = false;
+     m_deformation.reset();
+     m_deformationCompiled = false;
+   }
+@@ -448,6 +502,11 @@ vec4 animation(vec2 uv) {
+     return settings.enabled && settings.windowsDrag.physics ? m_deformation.get() : nullptr;
+   }
+ 
++  fx_effect_shader* EffectRegistry::lampShader() const {
++    const Config::Animation& settings = config().animation;
++    return settings.enabled ? m_lamp.get() : nullptr;
++  }
++
+   fx_effect_shader* EffectRegistry::resizeCrossfadeShader() const {
+     const Config::Animation& settings = config().animation;
+     return settings.enabled && settings.windowsResize.enabled ? m_resizeCrossfade.get() : nullptr;
+diff --git a/src/scene/effect_registry.h b/src/scene/effect_registry.h
+index 232675d..9a89b07 100644
+--- a/src/scene/effect_registry.h
++++ b/src/scene/effect_registry.h
+@@ -55,6 +55,8 @@ namespace umbriel {
+     // The drag slot's built-in deformation program, compiled by prepare() for the current renderer. Null while
+     // animations or windows_drag.physics are off, or when it failed to compile.
+     fx_effect_shader* deformationShader() const;
++    // Gurim Desktop: pours a minimizing window into its dock icon. Null until windows_minimize.style is "lamp".
++    fx_effect_shader* lampShader() const;
+     // The resize slot's built-in crossfade program, compiled by prepare() for the current renderer. Null while
+     // animations or windows_resize are off, or when it failed to compile.
+     fx_effect_shader* resizeCrossfadeShader() const;
+@@ -115,6 +117,8 @@ namespace umbriel {
+     std::shared_ptr<fx_effect_shader> m_deformation; // null once compilation failed
+     std::shared_ptr<fx_effect_shader> m_resizeCrossfade;
+     bool m_deformationCompiled = false;
++    std::shared_ptr<fx_effect_shader> m_lamp; // null once compilation failed
++    bool m_lampCompiled = false;
+     bool m_persistentReferenced = false;
+     bool m_inPlaceReferenced = false;
+     bool m_cursorActive = false;
+diff --git a/src/server/background_effect.cpp b/src/server/background_effect.cpp
+index 5719312..bb1880a 100644
+--- a/src/server/background_effect.cpp
++++ b/src/server/background_effect.cpp
+@@ -1,6 +1,7 @@
+ #include "server/background_effect.h"
+ 
+ #include "ext-background-effect-v1-server-protocol.h"
++#include "gurim/kde_protocols.h"
+ #include "wlr.h"
+ 
+ #include <algorithm>
+@@ -272,12 +273,12 @@ namespace umbriel {
+   const pixman_region32_t* BackgroundEffectManager::region(wlr_surface* surface) {
+     const auto found = m_impl->surfaces.find(surface);
+     if (found == m_impl->surfaces.end()) {
+-      return nullptr;
++      return m_kde != nullptr ? m_kde->blurRegion(surface) : nullptr;
+     }
+     const auto* state =
+         static_cast<const RegionState*>(wlr_surface_synced_get_state(&found->second->synced, &surface->current));
+     if (state == nullptr || !state->requested) {
+-      return nullptr;
++      return m_kde != nullptr ? m_kde->blurRegion(surface) : nullptr;
+     }
+     return &state->region;
+   }
+diff --git a/src/server/background_effect.h b/src/server/background_effect.h
+index 73547f8..d85f668 100644
+--- a/src/server/background_effect.h
++++ b/src/server/background_effect.h
+@@ -7,6 +7,10 @@ struct wl_display;
+ struct wl_global;
+ struct wlr_surface;
+ 
++namespace gurim {
++  class KdeProtocols;
++}
++
+ namespace umbriel {
+ 
+   // Advertises ext_background_effect_manager_v1 and tracks the blur region each
+@@ -36,7 +40,11 @@ namespace umbriel {
+     // until that state is replaced or the surface is destroyed.
+     const pixman_region32_t* region(wlr_surface* surface);
+ 
++    // Gurim Desktop: pedidos de vidro feitos pelo protocolo do KDE.
++    void setKde(gurim::KdeProtocols* kde) { m_kde = kde; }
++
+   private:
++    gurim::KdeProtocols* m_kde = nullptr;
+     struct Impl;
+     std::unique_ptr<Impl> m_impl;
+   };
+diff --git a/src/server/ipc_commands.cpp b/src/server/ipc_commands.cpp
+index a635cf7..dc8d7d1 100644
+--- a/src/server/ipc_commands.cpp
++++ b/src/server/ipc_commands.cpp
+@@ -978,6 +978,7 @@ namespace umbriel {
+       // separately by `active`; scratchpad windows have no workspace focus.
+       entry["focused"] = listed != nullptr && listed->focusedView() == &view;
+       entry["urgent"] = view.urgent();
++      entry["unresponsive"] = view.unresponsive();
+       entry["xwayland"] = view.xwayland();
+       // -1 whenever the owning process is unknown: an X11 client that publishes no _NET_WM_PID.
+       entry["pid"] = view.pid();
+diff --git a/src/server/server.cpp b/src/server/server.cpp
+index f711ba3..25e53ec 100644
+--- a/src/server/server.cpp
++++ b/src/server/server.cpp
+@@ -46,6 +46,7 @@
+ #include "server/syncobj_unmap_release.h"
+ #include "server/tablet_devices.h"
+ #include "server/toplevel_icon_protocol.h"
++#include "gurim/kde_protocols.h"
+ #include "server/touch_devices.h"
+ #include "umbriel_session_services.h"
+ #include "view/view.h"
+@@ -175,6 +176,9 @@ namespace umbriel {
+       // A global filter is consulted both when a global is advertised and when
+       // it is bound, so each client's decisions must remain stable for its
+       // entire connection.
++      if (const gurim::Access access = gurim::protocolAccess(client, interfaceName); access != gurim::Access::Pass) {
++        return access == gurim::Access::Allow;
++      }
+       ClientGlobalPolicy* policy = clientGlobalPolicy(client);
+       if (const wlr_security_context_v1_state* context = server->clientSecurityContext(client);
+           context != nullptr && !isAllowedSecurityContextGlobal(interfaceName)) {
+@@ -519,6 +523,8 @@ namespace umbriel {
+     if (m_backgroundEffect->global() == nullptr) {
+       throw std::runtime_error("failed to create ext-background-effect manager");
+     }
++    m_gurimKde = std::make_unique<gurim::KdeProtocols>(*this, m_display);
++    m_backgroundEffect->setKde(m_gurimKde.get());
+     wlr_scene_set_blur_data(
+         m_scene, blur.passes, blur.radius, static_cast<float>(blur.noise), static_cast<float>(blur.brightness),
+         static_cast<float>(blur.contrast), static_cast<float>(blur.saturation)
+@@ -875,6 +881,7 @@ namespace umbriel {
+     m_colorManager.reset();
+     m_dmabufImplicitBarrier.reset();
+     m_backgroundEffect.reset();
++    m_gurimKde.reset();
+     m_syncobjAcquireBarrier.reset();
+     m_syncobjUnmapRelease.reset();
+     m_syncobjSupersededRelease.reset();
+@@ -1062,8 +1069,11 @@ namespace umbriel {
+         (std::string(std::getenv("XDG_RUNTIME_DIR") ?: "") + "/umbriel-" + m_socketName + ".sock").c_str(), true
+     );
+     m_ipc = std::make_unique<Ipc>(*this, m_socketName);
+-    setenv("XDG_CURRENT_DESKTOP", "umbriel", 1);
+-    setenv("XDG_SESSION_DESKTOP", "umbriel", 1);
++    // Gurim Desktop: o nome da sessão vem de quem a abre. Os apps o usam para achar a carteira de senhas e o tema.
++    const char* desktop = std::getenv("GURIM_DESKTOP_NAMES");
++    setenv("XDG_CURRENT_DESKTOP", desktop != nullptr && *desktop != '\0' ? desktop : "umbriel", 1);
++    const char* session = std::getenv("GURIM_SESSION_NAME");
++    setenv("XDG_SESSION_DESKTOP", session != nullptr && *session != '\0' ? session : "umbriel", 1);
+     setenv("XDG_SESSION_TYPE", "wayland", 1);
+ 
+     // Export cursor settings so X11 clients and toolkit clients pick up the
+diff --git a/src/server/server.h b/src/server/server.h
+index 94f7961..0365da3 100644
+--- a/src/server/server.h
++++ b/src/server/server.h
+@@ -93,6 +93,10 @@ struct wlr_virtual_keyboard_manager_v1;
+ struct wlr_virtual_pointer_manager_v1;
+ struct wlr_virtual_pointer_v1;
+ 
++namespace gurim {
++  class KdeProtocols;
++}
++
+ namespace umbriel {
+   enum class ContentType;
+   struct ConfigEffects;
+@@ -643,6 +647,7 @@ namespace umbriel {
+     std::unique_ptr<ToplevelIconProtocol> m_toplevelIconProtocol;
+     std::unique_ptr<DmabufImplicitBarrier> m_dmabufImplicitBarrier;
+     std::unique_ptr<BackgroundEffectManager> m_backgroundEffect;
++    std::unique_ptr<gurim::KdeProtocols> m_gurimKde;
+     std::unique_ptr<SyncobjBufferlessCommit> m_syncobjBufferlessCommit;
+     std::unique_ptr<SyncobjAcquireBarrier> m_syncobjAcquireBarrier;
+     std::unique_ptr<SyncobjUnmapRelease> m_syncobjUnmapRelease;
+diff --git a/src/server/server_events.cpp b/src/server/server_events.cpp
+index 19b506a..ff15eb5 100644
+--- a/src/server/server_events.cpp
++++ b/src/server/server_events.cpp
+@@ -1,3 +1,4 @@
++#include "gurim/kde_protocols.h"
+ #include "core/log.h"
+ #include "input/cursor.h"
+ #include "input/input_capture.h"
+@@ -905,6 +906,9 @@ namespace umbriel {
+   }
+ 
+   void Server::scheduleIpcWindowsEvent() {
++    if (m_gurimKde != nullptr) {
++      m_gurimKde->scheduleWindows();
++    }
+     if (m_ipc != nullptr) {
+       m_ipc->notifyWindowsChanged();
+     }
+diff --git a/src/view/view.cpp b/src/view/view.cpp
+index c62ead1..44a6819 100644
+--- a/src/view/view.cpp
++++ b/src/view/view.cpp
+@@ -281,6 +281,10 @@ namespace umbriel {
+     m_setParent.notify = onSetParent;
+     m_setTitle.notify = onSetTitle;
+     m_setAppId.notify = onSetAppId;
++    m_pingTimeout.notify = onPingTimeout;
++    wl_signal_add(
++        m_toplevel != nullptr ? &m_toplevel->base->events.ping_timeout : &m_xsurface->events.ping_timeout, &m_pingTimeout
++    );
+     if (m_toplevel != nullptr) {
+       m_destroy.notify = onDestroy;
+       wl_signal_add(&m_toplevel->events.destroy, &m_destroy);
+@@ -407,6 +411,7 @@ namespace umbriel {
+           &m_xRequestActivate, &m_xSetHints, &m_xShapeChanged, &m_xSetIcon, &m_setDecorations}) {
+       removeListener(*listener);
+     }
++    stopPing();
+     if (m_rootSurfaceDestroy.link.next != nullptr) {
+       wl_list_remove(&m_rootSurfaceDestroy.link);
+       m_rootSurfaceDestroy.link.next = nullptr;
+@@ -1232,6 +1237,7 @@ namespace umbriel {
+     }
+     setBorderFocused(true);
+     setForeignActivated(true);
++    ping();
+ 
+     if (!withKeyboard) {
+       return;
+diff --git a/src/view/view.h b/src/view/view.h
+index 73db591..f76801c 100644
+--- a/src/view/view.h
++++ b/src/view/view.h
+@@ -116,6 +116,10 @@ namespace umbriel {
+     void setFullscreenState(bool fullscreen);
+     void setMaximizedState(bool maximized);
+     void requestClose();
++    // Gurim Desktop: pergunta ao programa se ele ainda responde. Sem resposta no prazo do wlroots, `unresponsive()`
++    // vira verdadeiro e o aviso "Esperar / Fechar à força" abre; quando ele volta a responder, desfaz sozinho.
++    void ping(bool now = false);
++    bool unresponsive() const { return m_unresponsive; }
+     [[nodiscard]] std::expected<void, std::string> killClient();
+     // The client's window geometry in surface-local coordinates.
+     wlr_box geometryBox() const;
+@@ -355,6 +359,8 @@ namespace umbriel {
+     bool requestMinimize();
+     // Orders minimized windows by when they were hidden; larger is more recent.
+     uint64_t minimizeSerial() const { return m_minimizeSerial; }
++    // Gurim Desktop: onde está o ícone desta janela na dock; sem ele, vale o pé da tela.
++    void setMinimizeTarget(std::optional<wlr_box> target) { m_minimizeTarget = target; }
+     // A tile under the workspace's covering tile in Dwindle or Master. It stays drawn underneath, but IPC reports it
+     // not visible and overview keyboard navigation skips it.
+     void setLayoutCovered(bool covered);
+@@ -676,6 +682,11 @@ namespace umbriel {
+     static void onDialogSetModal(wl_listener* listener, void* data);
+     static void onDialogDestroy(wl_listener* listener, void* data);
+     static void onSetTitle(wl_listener* listener, void* data);
++    static void onPingTimeout(wl_listener* listener, void* data);
++    static int onPingRetry(void* data);
++    bool pingOutstanding() const;
++    bool sendPing();
++    void stopPing();
+     static void onSetAppId(wl_listener* listener, void* data);
+     static void onForeignActivate(wl_listener* listener, void* data);
+     static void onForeignClose(wl_listener* listener, void* data);
+@@ -816,7 +827,12 @@ namespace umbriel {
+     }
+     // A minimize or restore fade also insets a floating window: its presented box collapses toward the bottom center of
+     // its usable area while its layout position stays where it rests.
+-    bool minimizeInsetActive() const { return m_minimizeFade && !m_tiled && !layoutFullscreen(); }
++    bool minimizeInsetActive() const { return m_minimizeFade && !m_tiled && !layoutFullscreen() && !m_minimizeLamp && m_minimizeStyle != "fade"; }
++    // Gurim Desktop: how opaque a minimizing window is at `progress` (1 at rest). It stays solid while it travels, so
++    // the eye can follow it to the dock.
++    float minimizeAlpha(double progress) const;
++    // Binds the lamp to the drag slot while a minimize or restore runs with it. False when it does not apply.
++    bool bindLamp(wlr_scene_node* node);
+     // `box` with that inset applied, else `box` itself. Both extents are at least 1.
+     wlr_fbox openingInsetBox(const wlr_fbox& box) const;
+     // The output box a fullscreen view rests in, carrying the scrolling column offset its workspace applies.
+@@ -1166,6 +1182,8 @@ namespace umbriel {
+     bool m_layoutCovered = false;
+     bool m_minimized = false;
+     uint64_t m_minimizeSerial = 0;
++    std::optional<wlr_box> m_minimizeTarget;
++    bool m_retileOnRestore = false;
+     ViewEffects m_effects;
+     ViewPresentation m_presentation;
+     PositionPixelAlignment m_positionAlignmentX;
+@@ -1245,6 +1263,11 @@ namespace umbriel {
+     bool m_consumeRestoredMaximizeRequest = false;
+     wl_event_source* m_acceptClientMaximizeIdle = nullptr;
+     wl_event_source* m_effectSelectionIdle = nullptr;
++    wl_listener m_pingTimeout{};
++    wl_event_source* m_pingRetry = nullptr;
++    int64_t m_pingSentMs = 0;
++    bool m_pingTimedOut = false;
++    bool m_unresponsive = false;
+     // Configure serial whose acknowledgement opens the gate when one was outstanding after the map dispatch.
+     std::optional<uint32_t> m_acceptClientMaximizeSerial;
+     // False until the first setPosition/animateTo places the node; the initial
+@@ -1271,6 +1294,8 @@ namespace umbriel {
+     int m_openingSlide = 0;
+     // m_fade is driving a minimize or its restore rather than an opening.
+     bool m_minimizeFade = false;
++    bool m_minimizeLamp = false;
++    std::string m_minimizeStyle = "dock";
+     bool m_tiled = false;
+     // Floating because its workspace uses stacking; tiles again when moved to a tiling layout.
+     bool m_floatedByStackingLayout = false;
+diff --git a/src/view/view_animation.cpp b/src/view/view_animation.cpp
+index a888339..ba0cf0b 100644
+--- a/src/view/view_animation.cpp
++++ b/src/view/view_animation.cpp
+@@ -195,9 +195,27 @@ namespace umbriel {
+     wlr_fbox presented = box;
+     if (minimizeInsetActive()) {
+       // Scale the box about the bottom center of the usable area, from `scale` up to rest; 1.0 leaves it in place.
+-      const double factor =
+-          std::lerp(config().animation.windowsMinimize.scale, 1.0, std::clamp(m_fade.current(), 0.0, 1.0));
+-      const wlr_box usable = floatingUsableArea();
++      // Gurim Desktop: com o ícone da dock conhecido, a janela encolhe até o tamanho dele, no lugar dele.
++      const bool toIcon = m_minimizeTarget.has_value() && box.width > 0;
++      const double smallest = toIcon ? std::clamp(m_minimizeTarget->width / box.width, 0.02, 1.0)
++                                     : config().animation.windowsMinimize.scale;
++      const double factor = std::lerp(smallest, 1.0, std::clamp(m_fade.current(), 0.0, 1.0));
++      const wlr_box usable = toIcon ? *m_minimizeTarget : floatingUsableArea();
++      if (m_minimizeStyle == "slide") {
++        const wlr_box area = floatingUsableArea();
++        const double travel = std::max(0.0, area.y + area.height - box.y);
++        presented.y = box.y + travel * (1.0 - std::clamp(m_fade.current(), 0.0, 1.0));
++        return presented;
++      }
++      if (m_minimizeStyle == "popin") {
++        const double size =
++            std::lerp(config().animation.windowsMinimize.scale, 1.0, std::clamp(m_fade.current(), 0.0, 1.0));
++        presented.width = std::max(1.0, box.width * size);
++        presented.height = std::max(1.0, box.height * size);
++        presented.x = box.x + (box.width - presented.width) / 2;
++        presented.y = box.y + (box.height - presented.height) / 2;
++        return presented;
++      }
+       const double pointX = usable.x + (usable.width / 2.0);
+       const double pointY = usable.y + usable.height;
+       presented.x = pointX + ((box.x - pointX) * factor);
+@@ -271,23 +289,96 @@ namespace umbriel {
+       dropOpeningInset();
+       m_fade.snap(m_minimized ? 1.0 : 0.0);
+       m_minimizeFade = true;
++      m_minimizeStyle = config().animation.windowsMinimize.style;
++      m_minimizeLamp = m_minimizeStyle == "lamp"
++          && !m_tiled
++          && !layoutFullscreen()
++          && !m_dragPhysics.active()
++          && effectRegistry().lampShader() != nullptr;
+     }
+     m_customFade = false;
+     const auto& minimize = config().animation.windowsMinimize;
+     m_fade.retarget(m_minimized ? 0.0 : 1.0, minimize.durationMs, minimize.curve);
+-    setFadeAlpha(static_cast<float>(m_fade.current()));
++    setFadeAlpha(minimizeAlpha(m_fade.current()));
+     if (minimizeInsetActive()) {
+       presentBox(floatingOpeningBox());
+     }
+     scheduleFrame();
+   }
+ 
++  float View::minimizeAlpha(double progress) const {
++    const double p = std::clamp(progress, 0.0, 1.0);
++    if (m_minimizeLamp) {
++      return 1.0F;
++    }
++    const double solidFrom = m_minimizeStyle == "fade" ? 1.0 : m_minimizeStyle == "popin" ? 0.8 : 0.35;
++    return static_cast<float>(std::min(1.0, p / solidFrom));
++  }
++
++  bool View::bindLamp(wlr_scene_node* node) {
++    fx_effect_shader* shader = effectRegistry().lampShader();
++    wlr_box bounds{};
++    if (!m_minimizeFade
++        || !m_minimizeLamp
++        || shader == nullptr
++        || !wlr_scene_node_effect_bounds(node, &bounds)
++        || bounds.width <= 0
++        || bounds.height <= 0) {
++      return false;
++    }
++    wlr_box icon{};
++    if (m_minimizeTarget.has_value()) {
++      icon = *m_minimizeTarget;
++    } else {
++      const wlr_box usable = floatingUsableArea();
++      icon = {.x = usable.x + usable.width / 2 - 24, .y = usable.y + usable.height - 8, .width = 48, .height = 48};
++    }
++    // The icon in the bounds' own space, as the inset does it: from the box the window rests in.
++    const double originX = m_sceneTree->node.x + node->x + bounds.x;
++    const double originY = m_sceneTree->node.y + node->y + bounds.y;
++    const double left = (icon.x - originX) / bounds.width;
++    const double top = (icon.y - originY) / bounds.height;
++    const double right = left + static_cast<double>(icon.width) / bounds.width;
++    const double bottom = top + static_cast<double>(icon.height) / bounds.height;
++    // The side of the window the icon lies furthest out on.
++    const std::array<double, 4> out{bottom - 1.0, -top, right - 1.0, -left};
++    const auto axis = static_cast<float>(std::ranges::max_element(out) - out.begin());
++    const double reach = std::max({
++        0.0, -left * bounds.width, -top * bounds.height, (right - 1.0) * bounds.width, (bottom - 1.0) * bounds.height
++    });
++    fx_animation_parameters parameters{};
++    parameters.progress = static_cast<float>(m_fade.current());
++    parameters.linear_progress = static_cast<float>(m_fade.progress());
++    parameters.direction = m_minimized ? -1.0F : 1.0F;
++    parameters.transition_id = m_fade.transitionId();
++    parameters.expand = static_cast<int>(std::ceil(std::min(reach, 4096.0))) + 2;
++    fx_uniform* box = fx_parameters_add_uniform(&parameters, "lamp_icon", FX_UNIFORM_VEC4, 1);
++    if (box != nullptr) {
++      box->floats[0] = static_cast<float>(left);
++      box->floats[1] = static_cast<float>(top);
++      box->floats[2] = static_cast<float>(right);
++      box->floats[3] = static_cast<float>(bottom);
++    }
++    if (fx_uniform* side = fx_parameters_add_uniform(&parameters, "lamp_axis", FX_UNIFORM_FLOAT, 1)) {
++      side->floats[0] = axis;
++    }
++    wlr_scene_node_set_animation(node, FX_SLOT_DRAG, shader, &parameters);
++    return true;
++  }
++
+   void View::endMinimizeFade() {
+     if (!m_minimizeFade) {
+       return;
+     }
+     const bool inset = minimizeInsetActive();
+     m_minimizeFade = false;
++    if (m_minimizeLamp) {
++      m_minimizeLamp = false;
++      if (m_dragSlotBound && m_contentTree != nullptr) {
++        wlr_scene_node_set_animation(&m_contentTree->node, FX_SLOT_DRAG, nullptr, nullptr);
++        m_dragSlotBound = false;
++      }
++    }
+     wlr_scene_node_set_input_transparent(&m_sceneTree->node, false);
+     if (m_minimized) {
+       setNodeEnabled(false);
+@@ -1069,7 +1160,9 @@ namespace umbriel {
+       }
+     }
+     // Only the view's own content tree deforms; overview cards stay rigid.
+-    if (ownTrees && m_dragPhysics.active()) {
++    if (ownTrees && bindLamp(&target->node)) {
++      m_dragSlotBound = true;
++    } else if (ownTrees && m_dragPhysics.active()) {
+       fx_animation_parameters parameters{};
+       parameters.progress = 1.0F;
+       parameters.linear_progress = 1.0F;
+@@ -1295,7 +1388,7 @@ namespace umbriel {
+           && config().animation.windowsIn.style == "slide"
+           && effectRegistry().animationEffect(AnimationEvent::WindowsIn) == nullptr;
+       // Keep the window visible through more of its travel so slide is clearly distinct from fade.
+-      setFadeAlpha(builtInSlide ? std::sqrt(rawAlpha) : rawAlpha);
++      setFadeAlpha(m_minimizeFade ? minimizeAlpha(m_fade.current()) : builtInSlide ? std::sqrt(rawAlpha) : rawAlpha);
+       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+         overview->onViewPresentationChanged(this);
+       }
+diff --git a/src/view/view_lifecycle.cpp b/src/view/view_lifecycle.cpp
+index 7079200..5036602 100644
+--- a/src/view/view_lifecycle.cpp
++++ b/src/view/view_lifecycle.cpp
+@@ -1364,6 +1364,7 @@ namespace umbriel {
+           &m_xRequestActivate, &m_xSetHints, &m_xShapeChanged, &m_xSetIcon, &m_setDecorations}) {
+       removeListener(*listener);
+     }
++    stopPing();
+     m_sceneTree->node.data = nullptr;
+     m_contentTree->node.data = nullptr;
+     if (m_toplevel != nullptr) {
+diff --git a/src/view/view_role.cpp b/src/view/view_role.cpp
+index 782ceae..0e2f208 100644
+--- a/src/view/view_role.cpp
++++ b/src/view/view_role.cpp
+@@ -13,6 +13,7 @@
+ #include <cerrno>
+ #include <cmath>
+ #include <csignal>
++#include <ctime>
+ #include <cstdint>
+ #include <cstring>
+ #include <limits>
+@@ -218,7 +219,86 @@ namespace umbriel {
+     refreshStateRuleEffects();
+   }
+ 
++  bool View::pingOutstanding() const {
++    return m_toplevel != nullptr ? m_toplevel->base->client->ping_serial != 0 : m_xsurface->pinging;
++  }
++
++  bool View::sendPing() {
++    if (m_toplevel != nullptr) {
++      wlr_xdg_surface_ping(m_toplevel->base);
++      return true;
++    }
++    const Xwayland* xwayland = m_server->xwayland();
++    if (xwayland == nullptr || !xwayland->answersPing(m_xsurface)) {
++      return false;
++    }
++    wlr_xwayland_surface_ping(m_xsurface);
++    return true;
++  }
++
++  void View::ping(bool now) {
++    if (!m_mapped || m_unresponsive || pingOutstanding()) {
++      return;
++    }
++    timespec clock{};
++    clock_gettime(CLOCK_MONOTONIC, &clock);
++    const int64_t ms = static_cast<int64_t>(clock.tv_sec) * 1000 + clock.tv_nsec / 1000000;
++    if (!now && m_pingSentMs != 0 && ms - m_pingSentMs < 5000) {
++      return;
++    }
++    m_pingSentMs = ms;
++    (void)sendPing();
++  }
++
++  void View::onPingTimeout(wl_listener* listener, void* /*data*/) {
++    View* self = wl_container_of(listener, self, m_pingTimeout);
++    self->m_pingTimedOut = true;
++    if (!self->m_mapped) {
++      return;
++    }
++    if (self->m_pingRetry == nullptr) {
++      self->m_pingRetry =
++          wl_event_loop_add_timer(wl_display_get_event_loop(self->m_server->display()), onPingRetry, self);
++    }
++    if (self->m_pingRetry == nullptr) {
++      return;
++    }
++    wl_event_source_timer_update(self->m_pingRetry, 500);
++    if (!self->m_unresponsive) {
++      self->m_unresponsive = true;
++      self->m_server->scheduleIpcWindowsEvent();
++    }
++  }
++
++  // Enquanto a janela está parada: pergunta de novo a cada prazo vencido, e a primeira resposta a libera.
++  int View::onPingRetry(void* data) {
++    auto* self = static_cast<View*>(data);
++    if (!self->pingOutstanding()) {
++      if (!self->m_pingTimedOut || !self->m_mapped || !self->sendPing()) {
++        self->m_unresponsive = false;
++        self->m_server->scheduleIpcWindowsEvent();
++        return 0;
++      }
++      self->m_pingTimedOut = false;
++    }
++    wl_event_source_timer_update(self->m_pingRetry, 500);
++    return 0;
++  }
++
++  void View::stopPing() {
++    if (m_pingTimeout.link.next != nullptr) {
++      wl_list_remove(&m_pingTimeout.link);
++      m_pingTimeout.link.next = nullptr;
++      m_pingTimeout.link.prev = nullptr;
++    }
++    if (m_pingRetry != nullptr) {
++      wl_event_source_remove(m_pingRetry);
++      m_pingRetry = nullptr;
++    }
++  }
++
+   void View::requestClose() {
++    ping(true);
+     if (m_toplevel != nullptr) {
+       wlr_xdg_toplevel_send_close(m_toplevel);
+     } else {
+diff --git a/src/view/view_state.cpp b/src/view/view_state.cpp
+index dd9f6e3..0bf41ab 100644
+--- a/src/view/view_state.cpp
++++ b/src/view/view_state.cpp
+@@ -11,6 +11,7 @@
+ #include "server/server.h"
+ #include "view/view.h"
+ extern "C" {
++#include <utility>
+ #include <umbrielfx/render/effect.h>
+ }
+ #include "view/maximize.h"
+@@ -278,7 +279,8 @@ namespace umbriel {
+   }
+ 
+   bool View::minimizable() const {
+-    return m_mapped && m_attachedTo == nullptr && !m_tiled && !m_pinned && !m_inScratchpad && m_workspace != nullptr;
++    // Gurim Desktop: no modo Tile também se minimiza (ver requestMinimize).
++    return m_mapped && m_attachedTo == nullptr && !m_pinned && !m_inScratchpad && m_workspace != nullptr;
+   }
+ 
+   bool View::requestMinimize() {
+@@ -292,6 +294,11 @@ namespace umbriel {
+         || m_server->cursor()->isResizingView(this)) {
+       return false;
+     }
++    // Gurim Desktop: a janela sai do mosaico para se esconder e volta a ele ao ser restaurada.
++    m_retileOnRestore = m_tiled;
++    if (m_tiled) {
++      setFloating(true, false);
++    }
+     setMinimized(true);
+     return true;
+   }
+@@ -326,6 +333,9 @@ namespace umbriel {
+     }
+     m_server->scheduleIpcWindowsEvent();
+     m_server->cursor()->invalidateHoverFocus();
++    if (!minimized && std::exchange(m_retileOnRestore, false) && !m_tiled) {
++      setFloating(false, false);
++    }
+     if (!minimized || m_workspace == nullptr) {
+       return;
+     }
+diff --git a/src/xwayland/xwayland.cpp b/src/xwayland/xwayland.cpp
+index df043a8..31f6e26 100644
+--- a/src/xwayland/xwayland.cpp
++++ b/src/xwayland/xwayland.cpp
+@@ -204,6 +204,11 @@ namespace umbriel {
+     std::erase_if(m_windows, [window](const std::unique_ptr<XwaylandWindow>& entry) { return entry.get() == window; });
+   }
+ 
++  bool Xwayland::answersPing(const wlr_xwayland_surface* xsurface) const {
++    return m_netWmPing != XCB_ATOM_NONE
++        && std::ranges::contains(std::span(xsurface->protocols, xsurface->protocols_len), m_netWmPing);
++  }
++
+   bool Xwayland::killClient(const wlr_xwayland_surface* xsurface) {
+     xcb_connection_t* connection = m_wlr != nullptr ? wlr_xwayland_get_xwm_connection(m_wlr) : nullptr;
+     // A zero resource ID targets every client's temporary retained resources.
+@@ -447,13 +452,15 @@ namespace umbriel {
+     updatePrimaryOutput();
+     m_primary->start(m_wlr);
+     m_shapes->start(m_wlr);
+-    const auto atoms = resolveAtoms<5>(
+-        m_wlr->display_name, {"_NET_ACTIVE_WINDOW", "_XSETTINGS_S0", "_XSETTINGS_SETTINGS", "MANAGER", "_NET_WM_ICON"}
++    const auto atoms = resolveAtoms<6>(
++        m_wlr->display_name, {"_NET_ACTIVE_WINDOW", "_XSETTINGS_S0", "_XSETTINGS_SETTINGS", "MANAGER", "_NET_WM_ICON",
++                              "_NET_WM_PING"}
+     );
+     m_netActiveWindow = atoms[0];
+     if (m_netActiveWindow == XCB_ATOM_NONE) {
+       kLog.warn("could not resolve _NET_ACTIVE_WINDOW");
+     }
++    m_netWmPing = atoms[5];
+     m_netWmIcon = atoms[4];
+     if (m_netWmIcon == XCB_ATOM_NONE) {
+       kLog.warn("could not resolve _NET_WM_ICON");
+diff --git a/src/xwayland/xwayland.h b/src/xwayland/xwayland.h
+index ce31f79..4928cbd 100644
+--- a/src/xwayland/xwayland.h
++++ b/src/xwayland/xwayland.h
+@@ -54,6 +54,8 @@ namespace umbriel {
+     // must run again before a replaced manager is destroyed. Also republishes the cursor theme in XSETTINGS.
+     void applyCursor(wlr_xcursor_manager* manager);
+     // Disconnect the owning X11 client and destroy its resources, including windows retained after client exit.
++    // Só quem anuncia _NET_WM_PING pode ser cobrado por não responder.
++    [[nodiscard]] bool answersPing(const wlr_xwayland_surface* xsurface) const;
+     [[nodiscard]] bool killClient(const wlr_xwayland_surface* xsurface);
+     // Called by a window whose X11 surface was destroyed; deletes it.
+     void forget(XwaylandWindow* window);
+@@ -132,6 +134,7 @@ namespace umbriel {
+     // Unique across wrappers, remaps, and lazy-server restarts, so stale replies cannot reveal another map.
+     uint64_t m_xwmSyncSerial = 0;
+     uint32_t m_netActiveWindow = 0;
++    uint32_t m_netWmPing = 0;
+     uint32_t m_netWmIcon = 0;
+     // The XSETTINGS manager lives on the window manager's connection, so it neither keeps the lazy Xwayland running
+     // nor outlives it. `m_xsettingsConnection` tells whether the window belongs to the current Xwayland.

@@ -1,0 +1,22 @@
+#!/usr/bin/python3 -I
+"""Lê uma imagem e devolve um JPEG de até 3840x2160, sem os dados da foto (local, câmera). Roda como a pessoa, nunca como root."""
+import os, sys
+import gi
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, GLib  # noqa: E402
+
+try:
+    if os.path.getsize(sys.argv[1]) > 100 << 20:
+        sys.exit("A imagem passa de 100 MB.")
+    _, l, a = GdkPixbuf.Pixbuf.get_file_info(sys.argv[1])
+    if l * a > 200_000_000:
+        sys.exit("A imagem é grande demais.")
+    if l > 3840 or a > 2160:
+        p = GdkPixbuf.Pixbuf.new_from_file_at_scale(sys.argv[1], 3840, 2160, True)
+    else:
+        p = GdkPixbuf.Pixbuf.new_from_file(sys.argv[1])
+    p = p.apply_embedded_orientation()
+    ok, dados = p.save_to_bufferv("jpeg", ["quality"], ["92"])
+except (OSError, GLib.Error, TypeError, AttributeError):
+    sys.exit("Não consegui abrir essa imagem.")
+sys.stdout.buffer.write(dados)

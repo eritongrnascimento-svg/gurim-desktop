@@ -1,0 +1,1048 @@
+[
+ {
+  "id": "rede",
+  "secao": "Conexões",
+  "icone": "network-wireless",
+  "nome": "Rede",
+  "sub": "Wi-Fi, cabo, VPN e compartilhamento.",
+  "kcm": [
+   "kcm_networkmanagement",
+   "kcm_proxy"
+  ],
+  "itens": {
+   "wifi": {
+    "icone": "network-wireless",
+    "titulo": "Wi-Fi",
+    "sub": "",
+    "palavras": "internet sem fio wireless senha conectar"
+   },
+   "redes": {
+    "icone": "network-wireless",
+    "titulo": "Redes por perto",
+    "sub": "",
+    "palavras": "wifi procurar conectar sinal"
+   },
+   "cabo": {
+    "icone": "network-wired",
+    "titulo": "Rede com fio",
+    "sub": "",
+    "palavras": "ethernet cabo lan ip"
+   },
+   "vpn": {
+    "icone": "network-vpn",
+    "titulo": "VPN",
+    "sub": "",
+    "palavras": "wireguard openvpn"
+   },
+   "compartilhar": {
+    "icone": "network-wireless-hotspot",
+    "titulo": "Compartilhar a internet",
+    "sub": "Cria um Wi-Fi com este PC",
+    "palavras": "hotspot roteador"
+   },
+   "aviao": {
+    "icone": "airplane-mode",
+    "titulo": "Modo avião",
+    "sub": "Desliga Wi-Fi e Bluetooth",
+    "palavras": "radio"
+   },
+   "uso": {
+    "icone": "network-transmit-receive",
+    "titulo": "Uso desde que ligou",
+    "sub": "",
+    "palavras": "dados consumo download upload"
+   },
+   "firewall": {
+    "icone": "security-high",
+    "titulo": "Firewall",
+    "sub": "No Gurim Segurança",
+    "palavras": "proteção portas"
+   }
+  }
+ },
+ {
+  "id": "bluetooth",
+  "secao": "Conexões",
+  "icone": "bluetooth-active",
+  "nome": "Bluetooth",
+  "sub": "Fones, controles, teclados e celular.",
+  "kcm": [
+   "kcm_bluetooth"
+  ],
+  "itens": {
+   "bt_ligar": {
+    "icone": "bluetooth-active",
+    "titulo": "Bluetooth",
+    "sub": "",
+    "palavras": "ligar desligar"
+   },
+   "bt_seus": {
+    "icone": "audio-headphones",
+    "titulo": "Seus aparelhos",
+    "sub": "",
+    "palavras": "fone controle parear conectar"
+   },
+   "bt_procurar": {
+    "icone": "system-search",
+    "titulo": "Procurar aparelhos",
+    "sub": "",
+    "palavras": "parear novo"
+   },
+   "bt_nome": {
+    "icone": "computer",
+    "titulo": "Nome visível",
+    "sub": "",
+    "palavras": "nome computador"
+   },
+   "bt_visivel": {
+    "icone": "view-reveal",
+    "titulo": "Visível para outros",
+    "sub": "Por 3 minutos",
+    "palavras": "descobrir"
+   }
+  }
+ },
+ {
+  "id": "telas",
+  "secao": "Dispositivos",
+  "icone": "video-display",
+  "nome": "Telas",
+  "sub": "Resolução, tamanho e posição de cada tela.",
+  "kcm": [
+   "kcm_kscreen",
+   "kcm_nightlight"
+  ],
+  "itens": {
+   "posicao": {
+    "icone": "video-joined-displays",
+    "titulo": "Posição",
+    "sub": "",
+    "palavras": "arrastar monitor dois segundo"
+   },
+   "resolucao": {
+    "icone": "view-fullscreen",
+    "titulo": "Resolução e atualização",
+    "sub": "",
+    "palavras": "hz hertz 144 4k"
+   },
+   "escala": {
+    "icone": "zoom-in",
+    "titulo": "Tamanho dos itens",
+    "sub": "",
+    "palavras": "escala zoom dpi"
+   },
+   "giro": {
+    "icone": "object-rotate-right",
+    "titulo": "Orientação",
+    "sub": "",
+    "palavras": "girar vertical retrato"
+   },
+   "ligada": {
+    "icone": "video-display",
+    "titulo": "Usar esta tela",
+    "sub": "",
+    "palavras": "desligar monitor"
+   },
+   "vrr": {
+    "icone": "power-profile-performance",
+    "titulo": "Atualização variável (VRR)",
+    "sub": "Menos engasgo em jogos",
+    "palavras": "gsync freesync"
+   },
+   "rasgo": {
+    "icone": "applications-games",
+    "titulo": "Resposta imediata em tela cheia",
+    "sub": "Permite rasgo na imagem",
+    "palavras": "tearing"
+   },
+   "hdr": {
+    "icone": "weather-clear",
+    "titulo": "HDR",
+    "sub": "Só em telas compatíveis",
+    "palavras": "cor brilho"
+   },
+   "bits": {
+    "icone": "color-select",
+    "titulo": "Cores de 10 bits",
+    "sub": "Degradês mais suaves",
+    "palavras": "profundidade"
+   },
+   "luz": {
+    "icone": "weather-clear-night",
+    "titulo": "Luz noturna",
+    "sub": "Cor mais quente à noite",
+    "palavras": "azul amarelo"
+   },
+   "luz_temp": {
+    "icone": "temperature",
+    "titulo": "Intensidade da luz noturna",
+    "sub": "",
+    "palavras": "kelvin quente"
+   }
+  }
+ },
+ {
+  "id": "som",
+  "secao": "Dispositivos",
+  "icone": "audio-volume-high",
+  "nome": "Som",
+  "sub": "Saídas, microfones e o volume de cada aplicativo.",
+  "kcm": [
+   "kcm_pulseaudio"
+  ],
+  "itens": {
+   "saida": {
+    "icone": "audio-speakers",
+    "titulo": "Saída",
+    "sub": "",
+    "palavras": "áudio caixa fone hdmi falante"
+   },
+   "volume": {
+    "icone": "audio-volume-high",
+    "titulo": "Volume",
+    "sub": "",
+    "palavras": "áudio alto baixo"
+   },
+   "testar": {
+    "icone": "media-playback-start",
+    "titulo": "Testar som",
+    "sub": "",
+    "palavras": "teste"
+   },
+   "entrada": {
+    "icone": "audio-input-microphone",
+    "titulo": "Entrada",
+    "sub": "",
+    "palavras": "áudio microfone gravar"
+   },
+   "volume_mic": {
+    "icone": "microphone-sensitivity-high",
+    "titulo": "Volume do microfone",
+    "sub": "",
+    "palavras": "ganho"
+   },
+   "apps_som": {
+    "icone": "applications-multimedia",
+    "titulo": "Aplicativos tocando agora",
+    "sub": "",
+    "palavras": "volume app programa"
+   },
+   "placas": {
+    "icone": "audio-card",
+    "titulo": "Placas e canais",
+    "sub": "",
+    "palavras": "surround 5.1 perfil estéreo"
+   }
+  }
+ },
+ {
+  "id": "mouse",
+  "secao": "Dispositivos",
+  "icone": "input-mouse",
+  "nome": "Mouse e touchpad",
+  "sub": "Velocidade, rolagem, ponteiro e gestos.",
+  "kcm": [
+   "kcm_mouse",
+   "kcm_touchpad",
+   "kcm_cursortheme"
+  ],
+  "itens": {
+   "m_vel": {
+    "icone": "power-profile-performance",
+    "titulo": "Velocidade do ponteiro",
+    "sub": "",
+    "palavras": "sensibilidade dpi"
+   },
+   "m_acel": {
+    "icone": "go-up",
+    "titulo": "Aceleração",
+    "sub": "",
+    "palavras": "mira precisão"
+   },
+   "m_rol": {
+    "icone": "view-sort-descending",
+    "titulo": "Velocidade da rolagem",
+    "sub": "",
+    "palavras": "scroll roda"
+   },
+   "m_inv": {
+    "icone": "object-flip-vertical",
+    "titulo": "Inverter a rolagem",
+    "sub": "",
+    "palavras": "natural"
+   },
+   "m_mao": {
+    "icone": "input-mouse",
+    "titulo": "Botão principal",
+    "sub": "",
+    "palavras": "canhoto esquerdo direito"
+   },
+   "p_tam": {
+    "icone": "zoom-in",
+    "titulo": "Tamanho do ponteiro",
+    "sub": "",
+    "palavras": "cursor seta"
+   },
+   "p_esc": {
+    "icone": "view-conceal",
+    "titulo": "Esconder ao digitar",
+    "sub": "",
+    "palavras": "cursor"
+   },
+   "t_lig": {
+    "icone": "input-touchpad",
+    "titulo": "Usar o touchpad",
+    "sub": "",
+    "palavras": "ligar desligar"
+   },
+   "t_toque": {
+    "icone": "input-touchpad",
+    "titulo": "Tocar para clicar",
+    "sub": "",
+    "palavras": "tap"
+   },
+   "t_arr": {
+    "icone": "input-touchpad",
+    "titulo": "Tocar e arrastar",
+    "sub": "",
+    "palavras": ""
+   },
+   "t_nat": {
+    "icone": "object-flip-vertical",
+    "titulo": "Rolagem natural",
+    "sub": "",
+    "palavras": "inverter"
+   },
+   "t_dig": {
+    "icone": "input-keyboard",
+    "titulo": "Desligar ao digitar",
+    "sub": "",
+    "palavras": "palma"
+   },
+   "t_mou": {
+    "icone": "input-mouse",
+    "titulo": "Desligar com mouse ligado",
+    "sub": "",
+    "palavras": ""
+   },
+   "t_dir": {
+    "icone": "input-touchpad",
+    "titulo": "Clique direito",
+    "sub": "",
+    "palavras": "dois dedos canto"
+   },
+   "g_cima": {
+    "icone": "go-up",
+    "titulo": "Três dedos para cima e para baixo",
+    "sub": "",
+    "palavras": "gesto visão geral"
+   },
+   "g_lado": {
+    "icone": "go-next",
+    "titulo": "Três dedos para o lado",
+    "sub": "",
+    "palavras": "gesto área"
+   }
+  }
+ },
+ {
+  "id": "teclado",
+  "secao": "Dispositivos",
+  "icone": "input-keyboard",
+  "nome": "Teclado e atalhos",
+  "sub": "Idioma, repetição e atalhos.",
+  "kcm": [
+   "kcm_keyboard",
+   "kcm_keys"
+  ],
+  "itens": {
+   "idiomas": {
+    "icone": "preferences-desktop-locale",
+    "titulo": "Idiomas do teclado",
+    "sub": "",
+    "palavras": "layout abnt br us"
+   },
+   "espera": {
+    "icone": "appointment-soon",
+    "titulo": "Espera para repetir",
+    "sub": "",
+    "palavras": "atraso tecla"
+   },
+   "repete": {
+    "icone": "media-playlist-repeat",
+    "titulo": "Velocidade da repetição",
+    "sub": "",
+    "palavras": "tecla"
+   },
+   "numlock": {
+    "icone": "input-dialpad",
+    "titulo": "Num Lock ao ligar",
+    "sub": "",
+    "palavras": "numérico"
+   },
+   "atalhos": {
+    "icone": "preferences-desktop-keyboard-shortcuts",
+    "titulo": "Atalhos",
+    "sub": "",
+    "palavras": "combinação teclas"
+   },
+   "novo_atalho": {
+    "icone": "list-add",
+    "titulo": "Novo atalho",
+    "sub": "Abre um programa ou comando",
+    "palavras": "combinação criar"
+   }
+  }
+ },
+ {
+  "id": "toque",
+  "secao": "Dispositivos",
+  "icone": "input-tablet",
+  "nome": "Toque e caneta",
+  "sub": "Tela sensível e mesa digitalizadora.",
+  "kcm": [
+   "kcm_touchscreen",
+   "kcm_tablet"
+  ],
+  "itens": {
+   "toque_lig": {
+    "icone": "input-touchpad",
+    "titulo": "Tela sensível",
+    "sub": "",
+    "palavras": "touch dedo"
+   },
+   "toque_tela": {
+    "icone": "video-display",
+    "titulo": "Tela ligada ao toque",
+    "sub": "",
+    "palavras": "touch monitor"
+   },
+   "caneta": {
+    "icone": "input-tablet",
+    "titulo": "Mesa digitalizadora",
+    "sub": "",
+    "palavras": "wacom caneta stylus"
+   },
+   "caneta_tela": {
+    "icone": "video-display",
+    "titulo": "Área usada pela caneta",
+    "sub": "",
+    "palavras": "wacom monitor"
+   },
+   "caneta_mao": {
+    "icone": "object-flip-horizontal",
+    "titulo": "Canhoto",
+    "sub": "Gira a mesa",
+    "palavras": "wacom"
+   }
+  }
+ },
+ {
+  "id": "impressoras",
+  "secao": "Dispositivos",
+  "icone": "printer",
+  "nome": "Impressoras e controles",
+  "sub": "Impressoras, controles de videogame e câmeras.",
+  "kcm": [
+   "kcm_printer_manager",
+   "kcm_gamecontroller"
+  ],
+  "itens": {
+   "lista_imp": {
+    "icone": "printer",
+    "titulo": "Impressoras",
+    "sub": "",
+    "palavras": "imprimir fila"
+   },
+   "nova_imp": {
+    "icone": "list-add",
+    "titulo": "Nova impressora",
+    "sub": "Procura na rede e no USB",
+    "palavras": "adicionar instalar"
+   },
+   "controles": {
+    "icone": "input-gaming",
+    "titulo": "Controles de videogame",
+    "sub": "",
+    "palavras": "joystick gamepad xbox"
+   },
+   "cameras": {
+    "icone": "camera-web",
+    "titulo": "Câmeras",
+    "sub": "",
+    "palavras": "webcam"
+   }
+  }
+ },
+ {
+  "id": "tema",
+  "secao": "Aparência",
+  "icone": "preferences-color",
+  "nome": "Tema e cores",
+  "sub": "Uma escolha só. Vale para a Ilha, as janelas e os apps.",
+  "kcm": [
+   "kcm_lookandfeel",
+   "kcm_colors",
+   "kcm_style",
+   "kcm_fonts",
+   "kcm_icons",
+   "kcm_desktoptheme",
+   "kcm_animations"
+  ],
+  "itens": {
+   "modo": {
+    "icone": "weather-clear-night",
+    "titulo": "Modo",
+    "sub": "",
+    "palavras": "tema escuro claro dia noite"
+   },
+   "acabamento": {
+    "icone": "view-reveal",
+    "titulo": "Acabamento",
+    "sub": "Na Ilha, no painel e nos apps do Gurim",
+    "palavras": "vidro translúcido fosco opaco transparência desfoque"
+   },
+   "vidro_mostra": {
+    "icone": "view-paged",
+    "titulo": "O vidro mostra",
+    "sub": "Atrás de cada janela",
+    "palavras": "desfoque blur fundo papel de parede janelas atrás transparência"
+   },
+   "destaque": {
+    "icone": "color-select",
+    "titulo": "Cor de destaque",
+    "sub": "",
+    "palavras": "cor botão neon borda"
+   },
+   "t_letra": {
+    "icone": "preferences-desktop-font",
+    "titulo": "Tamanho das letras",
+    "sub": "Nos apps do Gurim e GTK",
+    "palavras": "fonte texto"
+   },
+   "restaurar": {
+    "icone": "edit-undo",
+    "titulo": "Refazer o tema do Gurim",
+    "sub": "Se a aparência ficar misturada",
+    "palavras": "restaurar consertar"
+   }
+  }
+ },
+ {
+  "id": "papel",
+  "secao": "Aparência",
+  "icone": "preferences-desktop-wallpaper",
+  "nome": "Papel de parede",
+  "sub": "Imagem da área de trabalho, do bloqueio e do login.",
+  "kcm": [
+   "kcm_wallpaper"
+  ],
+  "itens": {
+   "galeria": {
+    "icone": "image-x-generic",
+    "titulo": "Imagens",
+    "sub": "",
+    "palavras": "fundo foto wallpaper"
+   },
+   "outra": {
+    "icone": "folder-open",
+    "titulo": "Escolher outra imagem",
+    "sub": "",
+    "palavras": "arquivo foto fundo"
+   },
+   "login": {
+    "icone": "system-users",
+    "titulo": "Imagem da tela de login",
+    "sub": "Pede a sua senha",
+    "palavras": "fundo login entrada sddm"
+   }
+  }
+ },
+ {
+  "id": "janelas",
+  "secao": "Aparência",
+  "icone": "focus-windows",
+  "nome": "Janelas",
+  "sub": "Como as janelas abrem, encaixam e se movem.",
+  "kcm": [
+   "kcm_kwinoptions",
+   "kcm_kwinrules",
+   "kcm_kwindecoration",
+   "kcm_kwineffects",
+   "kcm_kwintabbox",
+   "kcm_kwinscreenedges",
+   "kcm_kwin_effects"
+  ],
+  "itens": {
+   "organizar": {
+    "icone": "view-grid",
+    "titulo": "Modo",
+    "sub": "Tile põe as janelas lado a lado",
+    "palavras": "tradicional tile mosaico lado"
+   },
+   "vao": {
+    "icone": "view-paged",
+    "titulo": "Vão no modo Tile",
+    "sub": "",
+    "palavras": "espaço gap"
+   },
+   "borda": {
+    "icone": "checkbox-checked",
+    "titulo": "Borda neon no modo Tile",
+    "sub": "Na cor de destaque",
+    "palavras": "cor contorno"
+   },
+   "lado": {
+    "icone": "view-dual",
+    "titulo": "Lado dos botões",
+    "sub": "",
+    "palavras": "fechar minimizar maximizar esquerda direita"
+   },
+   "foco": {
+    "icone": "input-mouse",
+    "titulo": "Ativar a janela",
+    "sub": "",
+    "palavras": "passar mouse clicar foco"
+   },
+   "encaixe": {
+    "icone": "view-dual",
+    "titulo": "Encaixar ao arrastar para a borda",
+    "sub": "",
+    "palavras": "metade snap zonas"
+   },
+   "opaca": {
+    "icone": "view-conceal",
+    "titulo": "Transparência ao arrastar",
+    "sub": "",
+    "palavras": "opacidade"
+   }
+  }
+ },
+ {
+  "id": "animacoes",
+  "secao": "Aparência",
+  "icone": "media-playback-start",
+  "nome": "Animações",
+  "sub": "Como as janelas abrem, fecham e vão para a dock.",
+  "kcm": [
+   "kcm_kwineffects",
+   "kcm_kwin_animations"
+  ],
+  "itens": {
+   "an_abrir": {
+    "icone": "window-new",
+    "titulo": "Ao abrir",
+    "sub": "",
+    "palavras": "animação janela zoom"
+   },
+   "an_fechar": {
+    "icone": "window-close",
+    "titulo": "Ao fechar",
+    "sub": "",
+    "palavras": "animação janela"
+   },
+   "an_minimizar": {
+    "icone": "go-down",
+    "titulo": "Ao minimizar",
+    "sub": "",
+    "palavras": "animação dock lâmpada mágica gênio"
+   },
+   "animar": {
+    "icone": "media-playback-start",
+    "titulo": "Usar animações",
+    "sub": "",
+    "palavras": "efeitos movimento desligar"
+   },
+   "an_ritmo": {
+    "icone": "power-profile-performance",
+    "titulo": "Ritmo",
+    "sub": "",
+    "palavras": "suave rápido elástico curva"
+   },
+   "veloc": {
+    "icone": "appointment-soon",
+    "titulo": "Duração",
+    "sub": "",
+    "palavras": "rápido lento velocidade"
+   },
+   "gelatina": {
+    "icone": "weather-windy",
+    "titulo": "Janela gelatina",
+    "sub": "Balança ao arrastar",
+    "palavras": "instável efeito wobbly"
+   }
+  }
+ },
+ {
+  "id": "areas",
+  "secao": "Aparência",
+  "icone": "view-app-grid",
+  "nome": "Áreas de trabalho",
+  "sub": "Separe trabalho, jogos e estudo.",
+  "kcm": [
+   "kcm_kwin_virtualdesktops"
+  ],
+  "itens": {
+   "quantas": {
+    "icone": "view-app-grid",
+    "titulo": "Quantas áreas",
+    "sub": "Em cada tela",
+    "palavras": "desktops virtuais número"
+   },
+   "volta": {
+    "icone": "media-playlist-repeat",
+    "titulo": "Da última voltar à primeira",
+    "sub": "",
+    "palavras": "circular"
+   },
+   "eixo": {
+    "icone": "object-flip-horizontal",
+    "titulo": "Direção",
+    "sub": "",
+    "palavras": "lado cima"
+   },
+   "a_atalhos": {
+    "icone": "input-keyboard",
+    "titulo": "Atalhos das áreas",
+    "sub": "",
+    "palavras": "trocar mover"
+   }
+  }
+ },
+ {
+  "id": "avisos",
+  "secao": "Sistema",
+  "icone": "preferences-system-notifications",
+  "nome": "Notificações",
+  "sub": "Quem mostra os avisos é a Ilha.",
+  "kcm": [
+   "kcm_notifications"
+  ],
+  "itens": {
+   "teste": {
+    "icone": "preferences-system-notifications",
+    "titulo": "Mandar um aviso",
+    "sub": "Para ver como fica",
+    "palavras": "testar"
+   },
+   "ilha": {
+    "icone": "preferences-system",
+    "titulo": "Ajustes da Ilha",
+    "sub": "Onde aparece, som e não perturbe",
+    "palavras": "central perturbe silenciar"
+   }
+  }
+ },
+ {
+  "id": "energia",
+  "secao": "Sistema",
+  "icone": "battery",
+  "nome": "Energia",
+  "sub": "Perfil, bateria e o que acontece quando você para de usar.",
+  "kcm": [
+   "kcm_powerdevilprofilesconfig",
+   "kcm_energyinfo"
+  ],
+  "itens": {
+   "perfil": {
+    "icone": "power-profile-performance",
+    "titulo": "Perfil",
+    "sub": "",
+    "palavras": "desempenho economia equilibrado"
+   },
+   "bateria": {
+    "icone": "battery",
+    "titulo": "Bateria",
+    "sub": "",
+    "palavras": "carga porcentagem"
+   },
+   "tela_tomada": {
+    "icone": "video-display",
+    "titulo": "Apagar a tela, na tomada",
+    "sub": "",
+    "palavras": "desligar monitor tempo"
+   },
+   "dorme_tomada": {
+    "icone": "weather-clear-night",
+    "titulo": "Suspender, na tomada",
+    "sub": "",
+    "palavras": "dormir"
+   },
+   "tela_bateria": {
+    "icone": "video-display",
+    "titulo": "Apagar a tela, na bateria",
+    "sub": "",
+    "palavras": "desligar monitor tempo"
+   },
+   "dorme_bateria": {
+    "icone": "weather-clear-night",
+    "titulo": "Suspender, na bateria",
+    "sub": "",
+    "palavras": "dormir"
+   }
+  }
+ },
+ {
+  "id": "apps",
+  "secao": "Sistema",
+  "icone": "application-x-executable",
+  "nome": "Aplicativos",
+  "sub": "Apps padrão e início automático.",
+  "kcm": [
+   "kcm_componentchooser",
+   "kcm_filetypes",
+   "kcm_autostart"
+  ],
+  "itens": {
+   "padrao": {
+    "icone": "starred",
+    "titulo": "Abrir sempre com",
+    "sub": "",
+    "palavras": "navegador email pdf vídeo música foto terminal padrão"
+   },
+   "iniciar": {
+    "icone": "media-playback-start",
+    "titulo": "Abrir ao entrar",
+    "sub": "",
+    "palavras": "início automático inicialização autostart"
+   },
+   "loja": {
+    "icone": "system-software-install",
+    "titulo": "Instalar e remover apps",
+    "sub": "Na Gurim Store",
+    "palavras": "loja desinstalar"
+   }
+  }
+ },
+ {
+  "id": "idioma",
+  "secao": "Sistema",
+  "icone": "preferences-desktop-locale",
+  "nome": "Idioma e hora",
+  "sub": "Idioma, data, hora e fuso.",
+  "kcm": [
+   "kcm_clock",
+   "kcm_regionandlang"
+  ],
+  "itens": {
+   "relogio": {
+    "icone": "preferences-system-time",
+    "titulo": "Agora",
+    "sub": "",
+    "palavras": "hora data"
+   },
+   "ntp": {
+    "icone": "view-refresh",
+    "titulo": "Acertar pela internet",
+    "sub": "",
+    "palavras": "relógio automático"
+   },
+   "fuso": {
+    "icone": "mark-location",
+    "titulo": "Fuso",
+    "sub": "",
+    "palavras": "horário cidade"
+   },
+   "lingua": {
+    "icone": "preferences-desktop-locale",
+    "titulo": "Idioma do sistema",
+    "sub": "Vale na próxima entrada",
+    "palavras": "português inglês"
+   }
+  }
+ },
+ {
+  "id": "contas",
+  "secao": "Sistema",
+  "icone": "system-users",
+  "nome": "Contas",
+  "sub": "Quem usa este computador e como entra.",
+  "kcm": [
+   "kcm_users"
+  ],
+  "itens": {
+   "foto": {
+    "icone": "avatar-default",
+    "titulo": "Sua foto",
+    "sub": "",
+    "palavras": "imagem perfil avatar"
+   },
+   "senha": {
+    "icone": "dialog-password",
+    "titulo": "Senha",
+    "sub": "Abre o terminal",
+    "palavras": "mudar trocar"
+   },
+   "pin": {
+    "icone": "input-dialpad",
+    "titulo": "PIN",
+    "sub": "Para entrar e desbloquear",
+    "palavras": "código"
+   },
+   "pessoas": {
+    "icone": "system-users",
+    "titulo": "Outras pessoas",
+    "sub": "",
+    "palavras": "usuário conta família"
+   }
+  }
+ },
+ {
+  "id": "privacidade",
+  "secao": "Sistema",
+  "icone": "system-lock-screen",
+  "nome": "Bloqueio e privacidade",
+  "sub": "O que fica guardado e quem pode ver.",
+  "kcm": [
+   "kcm_screenlocker",
+   "kcm_recentFiles"
+  ],
+  "itens": {
+   "bloq_tempo": {
+    "icone": "appointment-soon",
+    "titulo": "Bloquear depois de",
+    "sub": "",
+    "palavras": "tela tempo sozinho"
+   },
+   "bloq_agora": {
+    "icone": "system-lock-screen",
+    "titulo": "Bloquear agora",
+    "sub": "",
+    "palavras": "trancar"
+   },
+   "recentes": {
+    "icone": "document-open-recent",
+    "titulo": "Arquivos recentes",
+    "sub": "",
+    "palavras": "histórico limpar"
+   },
+   "copiados": {
+    "icone": "edit-paste",
+    "titulo": "Histórico de copiados",
+    "sub": "",
+    "palavras": "área de transferência limpar"
+   },
+   "cofre": {
+    "icone": "dialog-password",
+    "titulo": "Senhas guardadas",
+    "sub": "",
+    "palavras": "carteira cofre"
+   },
+   "seguranca": {
+    "icone": "security-high",
+    "titulo": "Proteção do computador",
+    "sub": "No Gurim Segurança",
+    "palavras": "antivírus firewall"
+   }
+  }
+ },
+ {
+  "id": "acesso",
+  "secao": "Sistema",
+  "icone": "preferences-desktop-accessibility",
+  "nome": "Acessibilidade",
+  "sub": "Ajustes para ver, ouvir e usar melhor.",
+  "kcm": [
+   "kcm_access"
+  ],
+  "itens": {
+   "a_letra": {
+    "icone": "preferences-desktop-font",
+    "titulo": "Letras maiores",
+    "sub": "Nos apps do Gurim e GTK",
+    "palavras": "texto fonte"
+   },
+   "a_ponteiro": {
+    "icone": "zoom-in",
+    "titulo": "Ponteiro grande",
+    "sub": "",
+    "palavras": "cursor mouse"
+   },
+   "a_mov": {
+    "icone": "media-playback-pause",
+    "titulo": "Reduzir movimento",
+    "sub": "Desliga as animações",
+    "palavras": "efeitos"
+   },
+   "a_mono": {
+    "icone": "audio-volume-high",
+    "titulo": "Som em mono",
+    "sub": "",
+    "palavras": "ouvir ouvido"
+   },
+   "a_leitor": {
+    "icone": "audio-speakers",
+    "titulo": "Leitor de tela",
+    "sub": "Lê o que está na tela",
+    "palavras": "orca cego voz"
+   }
+  }
+ },
+ {
+  "id": "sobre",
+  "secao": "Sistema",
+  "icone": "computer",
+  "nome": "Sobre e drivers",
+  "sub": "O computador, a placa de vídeo e as atualizações.",
+  "kcm": [
+   "kcm_about-distro",
+   "kcm_energyinfo"
+  ],
+  "itens": {
+   "pc": {
+    "icone": "computer",
+    "titulo": "Este computador",
+    "sub": "",
+    "palavras": "processador memória disco versão"
+   },
+   "agora": {
+    "icone": "utilities-system-monitor",
+    "titulo": "Agora",
+    "sub": "",
+    "palavras": "uso cpu ram"
+   },
+   "driver": {
+    "icone": "temperature",
+    "titulo": "Uso e temperatura",
+    "sub": "No Gurim-GPU",
+    "palavras": "placa de vídeo nvidia amd intel gpu"
+   },
+   "outro_driver": {
+    "icone": "package-x-generic",
+    "titulo": "Outros drivers",
+    "sub": "Trocar ou voltar, se algo falhar",
+    "palavras": "nvidia versão anterior"
+   },
+   "atualizar": {
+    "icone": "software-update-available",
+    "titulo": "Atualizações",
+    "sub": "No Gurim Update",
+    "palavras": "update versão"
+   },
+   "ponto": {
+    "icone": "document-open-recent",
+    "titulo": "Voltar a um ponto anterior",
+    "sub": "No Gurim Recovery",
+    "palavras": "backup restaurar"
+   },
+   "dados": {
+    "icone": "edit-copy",
+    "titulo": "Copiar dados",
+    "sub": "Para pedir suporte",
+    "palavras": "processador memória"
+   },
+   "relatorio": {
+    "icone": "help-about",
+    "titulo": "Relatório para o suporte",
+    "sub": "Sem dados pessoais",
+    "palavras": "ajuda problema defeito"
+   },
+   "licencas": {
+    "icone": "text-x-generic",
+    "titulo": "Licenças",
+    "sub": "",
+    "palavras": "código aberto sobre"
+   }
+  }
+ }
+]

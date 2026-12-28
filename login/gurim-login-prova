@@ -1,0 +1,78 @@
+#!/usr/bin/python3 -I
+"""Prova da tela de login: ligou o PC com ela e ninguém entrou? No próximo início, a de antes volta sozinha.
+
+O arquivo "prova" existe só enquanto falta a primeira entrada. 0: o PC ainda não ligou com a tela nova. 1: já ligou.
+"""
+import os, subprocess, sys, time
+
+PROVA, VOLTOU = "/var/lib/gurim-login/prova", "/var/lib/gurim-login/voltou"
+ATIVA = "/etc/sddm.conf.d/zz-gurim-login.conf"
+
+
+def gravar(texto):
+    """Vai para o disco na hora: quem ficou preso costuma desligar no botão."""
+    with open(PROVA + ".novo", "w", encoding="utf-8") as f:
+        f.write(texto)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(PROVA + ".novo", PROVA)
+    pasta = os.open(os.path.dirname(PROVA), os.O_RDONLY)
+    os.fsync(pasta)
+    os.close(pasta)
+
+
+def tirar(caminho):
+    try:
+        os.unlink(caminho)
+    except FileNotFoundError:
+        pass
+
+
+def inicio():
+    """Antes do SDDM."""
+    try:
+        with open(PROVA, encoding="utf-8", errors="replace") as f:
+            ja_ligou = f.read().strip() != "0"
+    except FileNotFoundError:
+        return
+    if not os.path.exists(ATIVA):
+        tirar(PROVA)
+    elif ja_ligou:
+        tirar(ATIVA)
+        with open(VOLTOU, "w", encoding="utf-8") as f:
+            f.write(time.strftime("%d/%m/%Y %H:%M\n"))
+        tirar(PROVA)
+        print("Ninguém entrou pela tela do Gurim da última vez: a tela de antes voltou.")
+    else:
+        gravar("1\n")
+
+
+def servicos():
+    def ctl(*a):
+        return subprocess.run(["loginctl", *a], capture_output=True, text=True, timeout=10, check=False).stdout
+    for linha in ctl("list-sessions", "--no-legend").splitlines():
+        dados = dict(l.split("=", 1) for l in ctl("show-session", linha.split()[0], "-p", "Service", "-p", "Class").splitlines() if "=" in l)
+        if dados.get("Class") == "user":
+            yield dados.get("Service", "")
+
+
+def espera():
+    """Depois do SDDM: a primeira pessoa que entrar por ele encerra a prova."""
+    while os.path.exists(PROVA):
+        try:
+            achados = set(servicos())
+        except (OSError, subprocess.SubprocessError, IndexError):
+            achados = set()
+        if "sddm" in achados:
+            tirar(PROVA)
+            tirar(VOLTOU)
+            print("Alguém entrou pela tela do Gurim: ela fica.")
+            return
+        if "sddm-autologin" in achados:  # entrou sem ver a tela: não prova nada, nem contra nem a favor
+            gravar("0\n")
+            return
+        time.sleep(3)
+
+
+if __name__ == "__main__":
+    {"inicio": inicio, "espera": espera}[sys.argv[1]]()

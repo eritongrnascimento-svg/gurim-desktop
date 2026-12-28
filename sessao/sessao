@@ -7,6 +7,12 @@ $L/preparar || echo "gurim-desktop: não consegui ler os ajustes; uso o padrão"
 systemctl --user daemon-reload
 # Nesta sessão os itens do Plasma somem dos menus. Ao sair, a variável volta ao que era.
 antes=$(systemctl --user show-environment | sed -n 's/^XDG_DATA_DIRS=//p')
+# Os comandos do Plasma que os apps do Gurim chamam pelo nome têm aqui a versão do Gurim Desktop.
+antes_path=$(systemctl --user show-environment | sed -n 's/^PATH=//p')
+export PATH="$L/comandos:$PATH"
+# A busca acha os ajustes do Gurim, e não os do Plasma.
+antes_conf=$(systemctl --user show-environment | sed -n 's/^XDG_CONFIG_DIRS=//p')
+export XDG_CONFIG_DIRS="/usr/share/gurim-desktop/ajustes:${XDG_CONFIG_DIRS:-/etc/xdg}"
 export XDG_DATA_DIRS="/usr/share/gurim-desktop/ocultar:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 $L/bin/start-umbriel &
 p=$!
@@ -17,8 +23,15 @@ while kill -0 $p 2>/dev/null; do wait $p; r=$?; done
 if systemctl --user --quiet is-active umbriel.service; then
   timeout 15 systemctl --user stop umbriel.service umbriel-session.target graphical-session.target graphical-session-pre.target
 fi
+# O mesmo cuidado com os serviços do Plasma que ficaram parados nesta sessão: a próxima entrada no Plasma precisa deles.
+for m in "$XDG_RUNTIME_DIR"/systemd/user/plasma-*.service "$XDG_RUNTIME_DIR"/systemd/user/kde-baloo.service; do
+  [ "$(readlink "$m")" != /dev/null ] || { rm -f "$m"; r_mascara=1; }
+done
+[ -z "$r_mascara" ] || systemctl --user daemon-reload
 [ "$r" = 0 ] || echo "gurim-desktop: o compositor terminou com o código $r" >&2
-systemctl --user unset-environment XDG_DATA_DIRS QT_QPA_PLATFORMTHEME XCURSOR_THEME XCURSOR_SIZE
+systemctl --user unset-environment XDG_DATA_DIRS XDG_CONFIG_DIRS KDE_FULL_SESSION KDE_SESSION_VERSION QT_QPA_PLATFORMTHEME XCURSOR_THEME XCURSOR_SIZE
+[ -z "$antes_path" ] || systemctl --user set-environment "PATH=$antes_path"
+[ -z "$antes_conf" ] || systemctl --user set-environment "XDG_CONFIG_DIRS=$antes_conf"
 [ -z "$antes" ] || systemctl --user set-environment "XDG_DATA_DIRS=$antes"
 # Sempre 0: o SDDM entende o código 1 como erro de senha e deixa a tela preta, sem voltar à tela de entrada.
 exit 0

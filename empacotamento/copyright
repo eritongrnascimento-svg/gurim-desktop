@@ -2,9 +2,10 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Gurim Desktop
 Source: https://github.com/eritongrnascimento-svg/gurim-desktop
 Comment:
- O pacote inclui, compilados sem alterações, o compositor Umbriel
- (https://github.com/noctalia-dev/umbriel) e a biblioteca wlroots
- (https://gitlab.freedesktop.org/wlroots/wlroots), ambos sob licença MIT.
+ O pacote inclui o compositor Umbriel, com as mudanças de umbriel/gurim.patch,
+ (https://github.com/noctalia-dev/umbriel) e a biblioteca wlroots, com as mudanças de
+ wlroots/gurim.patch (https://gitlab.freedesktop.org/wlroots/wlroots), ambos sob licença MIT.
+ As janelas da sessão trazem desenhos do Lucide (https://lucide.dev), sob licença ISC.
  O Umbriel usa as bibliotecas toml++ (Mark Gillard) e nlohmann/json
  (Niels Lohmann), também MIT, a partir dos pacotes do Ubuntu.
 
@@ -29,6 +30,14 @@ Copyright: 2017, 2018 Drew DeVault
  2014 Jari Vetoniemi
  2023 The wlroots contributors
 License: Expat
+
+Files: usr/lib/gurim-desktop/bloqueio.py
+Comment: só os desenhos dos ícones; o resto do arquivo é GPL-3+.
+Copyright: Lucide Contributors; Cole Bemis (Feather)
+License: ISC
+ Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE.
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy

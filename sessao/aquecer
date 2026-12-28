@@ -1,0 +1,14 @@
+#!/bin/bash
+# Lê para a memória, sem pressa e uma vez por entrada, os arquivos que os apps do Gurim abrem ao iniciar. O primeiro clique
+# deixa de esperar o disco. Não abre nenhum programa e o sistema descarta sozinho se precisar da memória.
+[ "$(awk '/MemAvailable/{print $2}' /proc/meminfo)" -gt 1500000 ] || exit 0
+{
+  for p in gurim-files gurim-terminal python3; do
+    f=$(command -v "$p") || continue
+    printf '%s\n' "$f"; ldd "$f" 2>/dev/null | awk '$3 ~ /^\// {print $3}'
+  done
+  ls /usr/lib/x86_64-linux-gnu/lib{gtk-3,gdk-3,gtk-4,gtk4-layer-shell,girepository-1.0,girepository-2.0,cairo-gobject}.so.0 /usr/lib/x86_64-linux-gnu/girepository-1.0/{Gtk,Gdk,Gio,GLib,GObject,Pango,cairo}*.typelib 2>/dev/null
+  find /usr/lib/gurim /usr/lib/python3/dist-packages/gi /usr/lib/python3/dist-packages/cairo -type f -size -4M 2>/dev/null
+  find /usr/share/icons/Gurim-Icones /usr/share/icons/hicolor -maxdepth 1 -name 'icon-theme.cache' 2>/dev/null
+} | sort -u | while read -r a; do cat "$a" 2>/dev/null; done > /dev/null
+exit 0

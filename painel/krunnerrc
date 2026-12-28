@@ -1,0 +1,14 @@
+[Plugins]
+krunner_systemsettingsEnabled[$i]=false
+krunner_kwinEnabled[$i]=false
+krunner_plasma-desktopEnabled[$i]=false
+krunner_powerdevilEnabled[$i]=false
+krunner_sessionsEnabled[$i]=false
+krunner_appstreamEnabled[$i]=false
+krunner_keysEnabled[$i]=false
+krunner_killEnabled[$i]=false
+windowsEnabled[$i]=false
+baloosearchEnabled[$i]=false
+browserhistoryEnabled[$i]=false
+browsertabsEnabled[$i]=false
+org.kde.activities2Enabled[$i]=false

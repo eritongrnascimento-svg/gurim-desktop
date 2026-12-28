@@ -1,0 +1,27 @@
+[Unit]
+Description=Volta à tela de login de antes se ninguém entrou pela do Gurim
+ConditionPathExists=/var/lib/gurim-login/prova
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/gurim-login/gurim-login-prova inicio
+TimeoutStartSec=10
+StateDirectory=gurim-login
+ReadWritePaths=-/etc/sddm.conf.d
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=graphical.target

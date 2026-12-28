@@ -1,0 +1,13 @@
+[Unit]
+Description=Brilho, descanso da tela e área de transferência no Gurim Desktop
+PartOf=graphical-session.target
+After=umbriel.service
+Before=ilha.service
+
+[Service]
+Type=dbus
+BusName=org.kde.klipper
+ExecStart=/usr/bin/python3 -I /usr/lib/gurim-desktop/aparelhos
+Restart=always
+RestartSec=1
+Slice=background.slice

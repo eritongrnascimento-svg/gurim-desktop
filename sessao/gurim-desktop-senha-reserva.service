@@ -1,0 +1,11 @@
+[Unit]
+Description=Pedidos de senha no Gurim Desktop (reserva)
+PartOf=graphical-session.target
+After=umbriel.service gurim-desktop-senha.service
+Conflicts=gurim-desktop-senha.service
+
+[Service]
+ExecStart=/usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1
+Restart=always
+RestartSec=1
+Slice=background.slice

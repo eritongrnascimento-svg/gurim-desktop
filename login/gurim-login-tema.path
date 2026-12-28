@@ -1,0 +1,5 @@
+[Unit]
+Description=Percebe quando o tema claro ou escuro muda
+
+[Path]
+PathChanged=%E/kdeglobals

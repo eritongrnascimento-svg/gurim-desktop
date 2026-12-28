@@ -1,0 +1,12 @@
+#!/bin/sh
+# Nesta sessão nenhum serviço do Plasma pode ser chamado, nem por um app que peça pelo nome. Vale só com o compositor ligado:
+# o systemd desfaz ao sair ou se ele cair. Nada é desinstalado nem desligado no Plasma.
+# O cofre de senhas (kwallet) fica de fora: é dele que vêm os logins do Chrome e do Claude.
+cd /usr/lib/systemd/user || exit 0
+lista=$(ls plasma-*.service kde-baloo.service 2>/dev/null | grep -v '^plasma-kwallet-pam\.service$')
+[ -n "$lista" ] || exit 0
+case "${1:-}" in
+  ligar) timeout 8 systemctl --user --quiet stop $lista 2>/dev/null; systemctl --user --quiet --runtime mask $lista ;;
+  desligar) systemctl --user --quiet --runtime unmask $lista ;;
+esac
+exit 0

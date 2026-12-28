@@ -1,3 +1,58 @@
+gurim-desktop (0.1.0~beta1) resolute; urgency=medium
+
+  * Primeira beta pública.
+  * Escolha do que o vidro mostra: o papel de parede ou as janelas de trás.
+  * Oferece os apps do Gurim na primeira entrada. Nenhum é obrigatório.
+
+ -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 15:30:00 -0300
+
+gurim-desktop (0.1.0~alfa5) resolute; urgency=medium
+
+  * Corrige apps do GTK 4, como o Gurim Files, que fechavam sozinhos ao fechar
+    qualquer janela deles: o compositor devolvia as imagens do ícone, o que o
+    protocolo proíbe, e o GTK as liberava duas vezes.
+  * Painel: um só ajuste para Vidro, Translúcido e Opaco, que vale na Ilha, no painel e nos apps do Gurim. App com escolha própria fica como está.
+  * Painel: página Animações (cinco jeitos de minimizar, ritmo e duração) e página Sobre no desenho aprovado.
+  * Menus de contexto iguais em toda a sessão, na cor do tema. Listas longas rolam dentro da janela.
+  * O app Layout voltou, sem mexer no Plasma.
+  * A busca não mostra mais nada do Plasma.
+  * Apps abrem mais rápido.
+  * Pedido de senha do Gurim, com o polkit-gnome de reserva.
+  * Aviso de app travado e pergunta ao conectar outra tela.
+  * Tela que oferece os apps do Gurim, pronta e desligada até a primeira beta.
+  * Tela de bloqueio no desenho aprovado, com senha ou PIN, música, teclado na
+    tela e trocar usuário. Se ela falhar, o swaylock assume sem abrir a sessão.
+
+ -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 13:20:00 -0300
+
+gurim-desktop (0.1.0~alfa4) resolute; urgency=medium
+
+  * Área de trabalho própria: ícones, clique direito, atalhos de aplicativo,
+    arquivo, pasta e site, arrastar e soltar, copiar e colar, renomear.
+  * Papel de parede próprio, sem o Plasma. O Gurim Files e o Gurim Fotos trocam.
+  * Nenhum serviço do Plasma é iniciado nesta sessão.
+  * Modo Tradicional: a janela maximizada encosta nas bordas. Modo Tile: vão
+    e borda na cor de destaque do tema.
+  * Configurações do Gurim: 20 páginas, com a imagem da tela de login dentro.
+    O que é escolhido vale na hora e a cada entrada; a tela volta sozinha se
+    a imagem sumir.
+  * A busca do GurimPad acha os ajustes e abre a página certa.
+  * O fundo do login e o Gammastep não aparecem mais entre os aplicativos.
+
+ -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 12:30:00 -0300
+
+gurim-desktop (0.1.0~alfa3) resolute; urgency=medium
+
+  * Os apps usam o mesmo cofre de senhas do Plasma: não perdem mais o login.
+  * Uma barra só por janela, sem borda colorida, com o vidro do Gurim.
+  * Dock ligada ao compositor: mostra os apps abertos, minimiza, restaura.
+  * Janela instável, atalhos trazidos do Plasma, tela de sair, copiados,
+    descanso da tela, luz noturna, captura e gravação da tela.
+  * Modos Tradicional e Tile.
+  * Só programas autorizados veem janelas, a tela e o que foi copiado.
+
+ -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 03:10:00 -0300
+
 gurim-desktop (0.1.0~alfa2) resolute; urgency=medium
 
   * Corrige a Ilha ausente no Plasma depois de remover o pacote com a sessão

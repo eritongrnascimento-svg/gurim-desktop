@@ -1,0 +1,14 @@
+#!/usr/bin/python3 -I
+"""O nome que o Gurim Files e o Gurim Fotos chamam para trocar o papel de parede. Aqui quem troca é a área de trabalho do Gurim."""
+import json, os, sys
+from gi.repository import Gio, GLib
+
+imagens = [a for a in sys.argv[1:] if not a.startswith("-")]
+if not imagens or not os.path.exists(imagens[0]):
+    sys.exit("Escolha uma imagem que exista.")
+roteiro = 'd.writeConfig("Image", ' + json.dumps(GLib.filename_to_uri(os.path.abspath(imagens[0]))) + ");"
+try:
+    Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript",
+                                                    GLib.Variant("(s)", (roteiro,)), None, Gio.DBusCallFlags.NO_AUTO_START, 10000, None)
+except GLib.Error as e:
+    sys.exit("Não deu para trocar o papel de parede: " + e.message)

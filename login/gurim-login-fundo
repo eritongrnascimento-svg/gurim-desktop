@@ -1,0 +1,80 @@
+#!/usr/bin/python3
+"""Janela para trocar o fundo da tela de login. Quem grava é o "gurim-login fundo", depois da senha de administrador."""
+import os, subprocess, sys, threading
+sys.path.insert(0, "/usr/lib/gurim")
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, GLib, Gtk  # noqa: E402
+import gurim_motor as M  # noqa: E402
+
+NOSSA, PADRAO = "/var/lib/gurim-login/fundo.jpg", "/usr/share/sddm/themes/gurim-login/fundo.jpg"
+CSS = """
+window.lf { background: @m_opaco; }
+.lf-titulo { font-size: 20px; font-weight: 700; color: @m_texto; }
+.lf-nota { color: @m_suave; }
+"""
+
+
+class Janela(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Fundo da tela de login", resizable=False, window_position=Gtk.WindowPosition.CENTER)
+        M.aplicar(self, CSS)
+        self.get_style_context().add_class("lf")
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=28)
+        titulo = Gtk.Label(label="Fundo da tela de login", xalign=0)
+        titulo.get_style_context().add_class("lf-titulo")
+        self.foto = Gtk.Image()
+        self.nota = Gtk.Label(xalign=0)
+        self.nota.get_style_context().add_class("lf-nota")
+        self.pe = Gtk.Box(spacing=12)
+        trocar = Gtk.Button(label="Escolher imagem")
+        trocar.get_style_context().add_class("suggested-action")
+        trocar.connect("clicked", self.escolher)
+        self.volta = Gtk.Button(label="Voltar ao padrão")
+        self.volta.connect("clicked", lambda _b: self.mandar("padrao"))
+        self.pe.pack_end(trocar, False, False, 0)
+        self.pe.pack_end(self.volta, False, False, 0)
+        for w in (titulo, self.foto, self.nota, self.pe):
+            caixa.pack_start(w, False, False, 0)
+        self.add(caixa)
+        self.connect("destroy", Gtk.main_quit)
+        self.mostrar("Vale para todas as contas deste computador.")
+        self.show_all()
+
+    def mostrar(self, texto):
+        atual = NOSSA if os.path.exists(NOSSA) else PADRAO
+        try:
+            self.foto.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(atual, 560, 315, True))
+        except GLib.Error:
+            self.foto.clear()
+        self.volta.set_sensitive(atual == NOSSA)
+        self.nota.set_text(texto)
+
+    def escolher(self, _b):
+        d = Gtk.FileChooserNative.new("Escolher imagem", self, Gtk.FileChooserAction.OPEN, "Usar", "Cancelar")
+        f = Gtk.FileFilter()
+        f.set_name("Imagens")
+        f.add_pixbuf_formats()
+        d.add_filter(f)
+        if d.run() == Gtk.ResponseType.ACCEPT and d.get_filename():
+            self.mandar(d.get_filename())
+        d.destroy()
+
+    def mandar(self, qual):
+        self.pe.set_sensitive(False)
+        self.nota.set_text("Aplicando")
+        def rodar():
+            r = subprocess.run(["pkexec", "/usr/bin/gurim-login", "fundo", qual], capture_output=True, text=True, check=False)
+            texto = "Pronto. Aparece na próxima vez que você sair ou ligar o PC." if r.returncode == 0 else \
+                "Nada mudou: a senha não foi confirmada." if r.returncode in (126, 127) else (r.stderr.strip().splitlines() or ["Não deu certo."])[-1]
+            GLib.idle_add(lambda: (self.pe.set_sensitive(True), self.mostrar(texto)) and False)
+        threading.Thread(target=rodar, daemon=True).start()
+
+
+if __name__ == "__main__":
+    if not Gtk.init_check()[0]:
+        sys.exit("sem tela disponível")
+    GLib.set_prgname("io.github.gurim.LoginFundo")
+    Janela()
+    Gtk.main()

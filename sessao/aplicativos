@@ -1,0 +1,294 @@
+#!/usr/bin/python3
+"""Primeira entrada: oferece o conjunto de apps do Gurim. Nenhum app é obrigatório: o Gurim Desktop funciona sem eles, e eles sem ele.
+
+DESLIGADO até a primeira beta estável: só aparece se existir /usr/share/gurim-desktop/oferecer-apps. Para ligar, basta o pacote trazer
+esse arquivo (vazio). Pergunta uma vez por pessoa. Uso: aplicativos [--mostrar], que abre mesmo sem o arquivo ou já respondido.
+"""
+import os, re, shutil, subprocess, sys, threading
+sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/gurim"]
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+import visual as V  # noqa: E402
+
+LIGADO = os.path.join(os.environ.get("GURIM_DESKTOP_DADOS", "/usr/share/gurim-desktop"), "oferecer-apps")
+FEITO = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gurim-desktop/aplicativos-perguntado")
+APPS = {  # só estes nomes chegam ao apt
+    "gurim-files": ("Files", "Arquivos e pastas"), "gurim-terminal": ("Terminal", "Linha de comando"), "gurim-player": ("Player", "Músicas, vídeos e rádios"),
+    "gurim-fotos": ("Fotos", "Ver e editar imagens"), "gurim-pdf": ("PDF", "Ler e editar PDF"), "gurim-leitor": ("Leitor", "Livros e a Bíblia"),
+    "gurim-notepad": ("NotePad", "Editor de texto"), "gurim-notes": ("Notes", "Notas na tela"), "gurim-agenda": ("Agenda", "Calendário e alarmes"),
+    "gurim-calculadora": ("Calculadora", "Contas do dia a dia"), "gurim-camera": ("Câmera", "Foto e vídeo da webcam"), "gurim-captura": ("Captura", "Foto e gravação da tela"),
+    "gurim-emojis": ("Emojis", "Um clique e insere"), "gurim-archive": ("Archive", "Compactar e extrair"), "gurim-discos": ("Discos", "Discos e partições"),
+    "gurim-pendrive": ("Pendrive", "Gravar e formatar"), "gurim-monitor": ("Monitor", "Uso do computador"), "gurim-gpu": ("GPU", "Placa de vídeo"),
+    "gurim-jogos": ("Jogos", "Preparar para jogar"), "gurim-effects": ("Effects", "Microfone e equalizador"), "gurim-smart": ("Smart", "Celular e computador"),
+    "gurim-teclado": ("Teclado", "Luzes e teclas"), "gurim-certificados": ("Certificados", "Certificado digital"), "gurim-update": ("Update", "Atualizações"),
+    "gurim-store": ("Store", "Loja de aplicativos"), "gurim-converter": ("Converter", "Áudio, vídeo e imagem"), "gurim-recovery": ("Recovery", "Recuperar o sistema"),
+    "gurim-davinci": ("DaVinci", "Preparar o DaVinci Resolve"),
+}
+CSS = """
+window.ap, .ap headerbar { background: @m_opaco; background-image: none; }
+.ap headerbar { border: none; border-bottom: 1px solid @m_linha; box-shadow: none; min-height: 44px; padding: 0 12px; }
+.dm-titulo-janela, .ap-nome { font-weight: 600; color: @m_texto; }
+.ap-titulo { font-size: 25px; font-weight: 700; color: @m_texto; }
+.ap-nota { color: @m_suave; }
+.ap-mini { color: @m_suave; font-size: 11px; }
+.ap-erro { color: @m_perigo; }
+.ap button.ap-app { background: @m_card; background-image: none; border: 1px solid @m_linha; border-radius: 4px; padding: 9px 12px; box-shadow: none; text-shadow: none; }
+.ap button.ap-app:hover { background: @m_card2; }
+.ap button.ap-app:checked { border-color: alpha(@m_destaque, .7); background: @m_card2; }
+.ap button.ap-app:focus { border-color: @m_destaque; }
+.ap button.ap-app .ap-marca { color: @m_destaque; }
+.ap button.ap-b { min-height: 24px; padding: 6px 18px; border-radius: 4px; border: 1px solid @m_linha2; background: none; color: @m_texto; box-shadow: none; text-shadow: none; }
+.ap button.ap-b:hover, .ap button.ap-b:focus { background: @m_card2; }
+.ap button.ap-forte { background: @m_destaque; border-color: @m_destaque; }
+.ap button.ap-forte label { color: @m_sobre_destaque; font-weight: 600; }
+.ap button.ap-forte:hover, .ap button.ap-forte:focus { background: mix(@m_destaque, white, .14); }
+.ap button.ap-b:disabled { opacity: .45; }
+.ap progressbar trough, .ap progressbar progress { min-height: 6px; border-radius: 3px; border: none; }
+.ap progressbar progress { background: @m_destaque; background-image: none; }
+"""
+ERROS = (  # do mais específico para o mais geral
+    (r"No space left|enough free space", "Falta espaço no disco. Libere espaço e tente de novo."),
+    (r"Could not get lock|Unable to acquire|is another process using", "Outro programa está instalando algo agora. Espere ele terminar e tente de novo."),
+    (r"dpkg was interrupted", "Uma instalação anterior parou no meio. Abra o Gurim Update, que conserta isso, e tente de novo."),
+    (r"404|Hash Sum mismatch|File has unexpected size", "A lista de programas está velha. Abra o Gurim Update, procure atualizações e tente de novo."),
+    (r"resolv|Failed to fetch|Unable to fetch|Unable to connect|Could not connect|Network is unreachable|timed out|Connection", "Não consegui baixar. Confira a internet e tente de novo."),
+    (r"--no-remove|remove was disabled|need to be removed", "Um destes apps não combina com algo instalado. Para não apagar nada, parei aqui."),
+    (r"unmet dependencies|held broken|Unable to locate|no installation candidate", "Um destes apps não está pronto para esta versão do sistema. Desmarque alguns e tente de novo."),
+)
+
+
+def candidatos():
+    """Os da lista que o repositório tem e que ainda não estão aqui: [(pacote, bytes do download)]."""
+    amb = {**os.environ, "LC_ALL": "C"}
+    def rodar(*c):
+        return subprocess.run(c, capture_output=True, text=True, errors="replace", timeout=40, env=amb, check=False).stdout
+    tem = []
+    for bloco in re.split(r"\n(?=\S)", rodar("apt-cache", "policy", *APPS)):
+        n = bloco.split(":", 1)[0].strip()
+        inst, cand = (re.search(rf"^  {k}: (.*)$", bloco, re.M) for k in ("Installed", "Candidate"))
+        if n in APPS and inst and cand and inst[1] == "(none)" and cand[1] != "(none)":
+            tem.append(n)
+    pesos = {}
+    if tem:
+        for bloco in rodar("apt-cache", "show", "--no-all-versions", *tem).split("\n\n"):
+            n, t = (re.search(rf"^{k}: (.*)$", bloco, re.M) for k in ("Package", "Size"))
+            if n and t and t[1].isdigit():
+                pesos[n[1]] = int(t[1])
+    return [(n, pesos.get(n, 0)) for n in APPS if n in tem]
+
+
+def marcar_feito():
+    try:
+        os.makedirs(os.path.dirname(FEITO), exist_ok=True)
+        with open(FEITO, "w", encoding="utf-8") as f:
+            f.write("1\n")
+    except OSError as e:
+        print("aplicativos:", e, file=sys.stderr)
+
+
+def rotulo(t, classe, **k):
+    r = Gtk.Label(label=t, xalign=0, **k)
+    r.get_style_context().add_class(classe)
+    return r
+
+
+class Janela(Gtk.Window):
+    def __init__(self, apps):
+        super().__init__(title="Apps do Gurim", resizable=False, window_position=Gtk.WindowPosition.CENTER)
+        self.set_icon_name("gurim-logo")
+        V.ligar(CSS)
+        self.get_style_context().add_class("ap")
+        self.pesos, self.botoes, self.instalando, self.saida = dict(apps), {}, False, []
+        c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=28)
+        c.add(rotulo("Instalar o conjunto de apps do Gurim?", "ap-titulo"))
+        c.add(rotulo("Escolha os que quiser. Nenhum é obrigatório, e dá para instalar ou remover depois.", "ap-nota"))
+        self.grade = Gtk.Grid(column_spacing=10, row_spacing=10, margin_top=16, margin_bottom=14, column_homogeneous=True)
+        colunas = 4 if len(apps) > 6 else 3 if len(apps) > 2 else 2
+        for n, (pacote, _t) in enumerate(apps):
+            self.grade.attach(self.cartao(pacote), n % colunas, n // colunas, 1, 1)
+        c.add(self.grade)
+        self.barra = Gtk.ProgressBar(no_show_all=True)
+        c.add(self.barra)
+        pe = Gtk.Box(spacing=10, margin_top=6)
+        self.nota = rotulo("", "ap-nota", wrap=True, max_width_chars=62, width_chars=40, lines=3, ellipsize=Pango.EllipsizeMode.END)
+        pe.pack_start(self.nota, True, True, 0)
+        self.sim, self.nao, self.todos = Gtk.Button(), Gtk.Button(label="Agora não"), Gtk.Button(label="Desmarcar todos")
+        for b, f in ((self.sim, self.instalar), (self.nao, self.close), (self.todos, self.alternar)):
+            b.get_style_context().add_class("ap-b")
+            b.set_valign(Gtk.Align.CENTER)
+            b.connect("clicked", lambda _b, f=f: f())
+            pe.pack_end(b, False, False, 0)
+        self.sim.get_style_context().add_class("ap-forte")
+        c.add(pe)
+        V.janela(self, c, "Apps do Gurim", "gurim-logo", "ap")
+        self.connect("key-press-event", lambda _j, e: self.close() if e.keyval == Gdk.KEY_Escape else None)
+        self.connect("delete-event", self.fechar)
+        self.contar()
+        self.show_all()
+        self.sim.grab_focus()
+
+    def cartao(self, pacote):
+        nome, texto = APPS[pacote]
+        b = Gtk.ToggleButton(active=True)
+        b.get_style_context().add_class("ap-app")
+        c = Gtk.Box(spacing=11)
+        tema = Gtk.IconTheme.get_default()
+        c.add(Gtk.Image(icon_name=pacote if tema.has_icon(pacote) else "application-x-executable", pixel_size=34))
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        t.add(rotulo(nome, "ap-nome"))
+        t.add(rotulo(texto, "ap-mini", ellipsize=Pango.EllipsizeMode.END, max_width_chars=22, width_chars=20))
+        c.pack_start(t, True, True, 0)
+        i = Gtk.Image(icon_name="checkbox-checked-symbolic", pixel_size=16)
+        i.get_style_context().add_class("ap-marca")
+        c.pack_end(i, False, False, 0)
+        b.add(c)
+        b.get_accessible().set_name(nome)
+
+        def mudou(b):
+            i.set_from_icon_name("checkbox-checked-symbolic" if b.get_active() else "checkbox-symbolic", Gtk.IconSize.MENU)
+            self.contar()
+        b.connect("toggled", mudou)
+        self.botoes[pacote] = b
+        return b
+
+    def marcados(self):
+        return [p for p, b in self.botoes.items() if b.get_active() and p in APPS]
+
+    def contar(self):
+        if not hasattr(self, "todos"):
+            return
+        m = self.marcados()
+        self.sim.set_label(f"Instalar {len(m)}" if m else "Instalar")
+        self.sim.set_sensitive(bool(m))
+        self.todos.set_label("Desmarcar todos" if len(m) == len(self.botoes) else "Marcar todos")
+        peso = sum(self.pesos[p] for p in m)
+        self.dizer(f"Cerca de {GLib.format_size(peso)}, fora o que eles precisarem do sistema." if peso else "")
+
+    def alternar(self):
+        novo = len(self.marcados()) != len(self.botoes)
+        for b in self.botoes.values():
+            b.set_active(novo)
+
+    def dizer(self, t, erro=False):
+        self.nota.set_text(t)
+        e = self.nota.get_style_context()
+        (e.add_class if erro else e.remove_class)("ap-erro")
+
+    def travar(self, sim):
+        self.instalando = sim
+        for w in (self.grade, self.sim, self.todos):
+            w.set_sensitive(not sim)
+        self.nao.set_label("Continuar por trás" if sim else "Agora não")
+        if sim:
+            self.sim.set_label("Instalando")
+        self.barra.set_visible(sim)
+
+    def fechar(self, *_):
+        if self.instalando:  # a instalação segue; o aviso vem no fim
+            self.hide()
+            return True
+        marcar_feito()
+        Gtk.main_quit()
+        return True
+
+    # ---- instalação ----
+    def instalar(self):
+        nomes = self.marcados()
+        if not nomes or self.instalando:
+            return
+        self.barra.set_fraction(0)
+        self.travar(True)
+        self.dizer("Esperando a sua senha…")
+        cmd = ["pkexec", "/usr/bin/apt-get", "-y", "--no-remove", "-o", "APT::Status-Fd=1", "-o", "Dpkg::Options::=--force-confold", "-o", "DPkg::Lock::Timeout=30",
+               "-o", "Acquire::Retries=1", "-o", "Acquire::http::Timeout=20", "-o", "Acquire::https::Timeout=20", "install", "--", *nomes]
+
+        def ir():
+            texto = []
+            try:
+                p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
+                for linha in p.stdout:
+                    texto = (texto + [linha.strip()])[-200:]
+                    m = re.match(r"(dl|pm)status:([^:]*):([\d.]+):", linha)
+                    if m:
+                        GLib.idle_add(self.andou, m[1], m[2], float(m[3]))
+                cod = p.wait()
+            except OSError as e:
+                texto, cod = [str(e)], 1
+            GLib.idle_add(self.acabou, cod, "\n".join(texto))
+        threading.Thread(target=ir, daemon=True).start()
+
+    def andou(self, fase, pacote, por):
+        self.barra.set_fraction(min(1, (por if fase == "dl" else 100 + por) / 200))
+        nome = APPS.get(pacote.split(":")[0], ("",))[0]
+        self.dizer("Baixando…" if fase == "dl" else f"Instalando {nome}…" if nome else "Instalando…")
+        return False
+
+    def acabou(self, cod, texto):
+        self.travar(False)
+        escondida = not self.get_visible()
+        if cod == 0:
+            marcar_feito()
+            self.avisar("Os apps do Gurim estão prontos.") if escondida else None
+            if escondida:
+                Gtk.main_quit()
+                return False
+            self.grade.set_sensitive(False)
+            self.barra.set_visible(True)
+            self.barra.set_fraction(1)
+            self.todos.hide()
+            self.sim.hide()
+            self.nao.set_label("Pronto")
+            self.nao.grab_focus()
+            self.dizer("Tudo instalado. Os apps já estão no GurimPad.")
+            return False
+        if cod in (126, 127) and not re.search(r"^E: ", texto, re.M):
+            aviso = "Nada foi instalado: a senha não foi confirmada."
+        else:
+            aviso = next((t for r, t in ERROS if re.search(r, texto, re.I)), None)
+            if not aviso:
+                ultimo = [l[3:] for l in texto.split("\n") if l.startswith("E: ")]
+                aviso = "Não deu: " + (ultimo[-1][:160] if ultimo else f"o instalador parou (código {cod}).")
+        print("aplicativos: apt terminou com", cod, "\n" + texto[-1500:], file=sys.stderr)
+        self.sim.set_label("Tentar de novo")
+        self.dizer(aviso, True)
+        if escondida:
+            self.avisar(aviso)
+            self.present()
+        return False
+
+    @staticmethod
+    def avisar(t):
+        if shutil.which("notify-send"):
+            subprocess.Popen(["notify-send", "-a", "Gurim Desktop", "-i", "gurim-logo", "Apps do Gurim", t], start_new_session=True)
+
+
+def main():
+    mostrar = "--mostrar" in sys.argv[1:]
+    if not mostrar and (not os.path.exists(LIGADO) or os.path.exists(FEITO)):
+        return
+    if not Gtk.init_check()[0]:
+        sys.exit("sem tela disponível")
+    GLib.set_prgname("gurim-desktop-aplicativos")
+    try:
+        apps = candidatos()
+    except (OSError, subprocess.SubprocessError) as e:
+        sys.exit(f"não consegui ler a lista de programas: {e}")
+    if not apps:  # tudo já instalado, ou sem repositório: tenta na próxima entrada
+        print("aplicativos: nada a oferecer", file=sys.stderr)
+        return
+
+    def abrir():
+        """Uma pergunta por vez: espera a do gerenciador de arquivos."""
+        if not mostrar and shutil.which("systemctl") and subprocess.run(["systemctl", "--user", "--quiet", "is-active", "gurim-desktop-arquivos.service"], check=False, stderr=subprocess.DEVNULL).returncode == 0:
+            return True
+        Janela(apps)
+        return False
+    if abrir():
+        GLib.timeout_add_seconds(2, abrir)
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

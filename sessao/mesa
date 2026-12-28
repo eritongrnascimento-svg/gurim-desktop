@@ -1,0 +1,1226 @@
+#!/usr/bin/python3
+"""Área de trabalho do Gurim Desktop: papel de parede, ícones, clique direito e atalhos. Não usa nada do Plasma.
+
+Responde também a dois nomes que os apps já procuram: "org.kde.plasmashell" (só papel de parede e margens, para a Ilha, o Gurim Files
+e o Gurim Fotos) e "org.freedesktop.FileManager1" (o "mostrar na pasta" do navegador). Nenhum programa do Plasma fica por trás deles.
+"""
+import glob, json, os, re, shutil, signal, socket, stat, subprocess, sys, threading, time
+from urllib.parse import unquote, urlparse
+sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/gurim"]
+import cairo
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell as Camada, Pango, PangoCairo  # noqa: E402
+import visual as V  # noqa: E402
+
+CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gurim-desktop")
+PAPEL, ESTADO, MODO = os.path.join(CONF, "papel"), os.path.join(CONF, "mesa.json"), os.path.join(CONF, "modo")
+PREPARAR = "/usr/lib/gurim-desktop/preparar"
+LADO, ALTO, ICONE, FOLGA = 108, 112, 56, 12
+IMAGENS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".avif", ".jxl", ".svg")
+COPIADOS = "x-special/gnome-copied-files"
+CSS = """
+window.dm { background: @m_opaco; }
+.dm-titulo { font-size: 18px; font-weight: 700; color: @m_texto; }
+.dm-nota { color: @m_suave; }
+.dm-item { background: @m_card; background-image: none; border: 1px solid @m_linha; border-radius: 4px; padding: 8px; box-shadow: none; color: @m_texto; text-shadow: none; }
+.dm-item:hover, .dm-item:focus { background: @m_card2; border-color: @m_destaque; }
+"""
+XML = """<node><interface name="org.kde.PlasmaShell">
+ <method name="evaluateScript"><arg type="s" direction="in"/><arg type="s" direction="out"/></method></interface>
+<interface name="org.freedesktop.FileManager1">
+ <method name="ShowFolders"><arg type="as" direction="in"/><arg type="s" direction="in"/></method>
+ <method name="ShowItems"><arg type="as" direction="in"/><arg type="s" direction="in"/></method>
+ <method name="ShowItemProperties"><arg type="as" direction="in"/><arg type="s" direction="in"/></method></interface></node>"""
+
+
+def gravar(caminho, texto):
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    with open(caminho + ".novo", "w", encoding="utf-8") as f:
+        f.write(texto)
+    os.replace(caminho + ".novo", caminho)
+
+
+def livre(pasta, nome):
+    """Um nome que ainda não existe na pasta: nada é sobrescrito."""
+    base, ext = os.path.splitext(nome)
+    n, alvo = 2, os.path.join(pasta, nome)
+    while os.path.lexists(alvo):
+        alvo, n = os.path.join(pasta, f"{base} {n}{ext}"), n + 1
+    return alvo
+
+
+def arquivo_de(texto):
+    """Caminho local de um endereço file:// ou de um caminho; pacote de papel de parede vira a maior imagem dele."""
+    p = unquote(urlparse(texto).path) if texto.startswith("file:") else texto
+    if os.path.isdir(p):
+        def area(a):
+            n = re.match(r"(\d+)x(\d+)", os.path.basename(a))
+            return int(n[1]) * int(n[2]) if n else 0
+        p = max(glob.glob(os.path.join(glob.escape(p), "contents/images/*x*.*")), key=area, default="")
+    return p if os.path.isfile(p) else ""
+
+
+class Papel:
+    """Uma linha por tela ("NOME<tab>caminho") e uma sem nome, que vale para as outras."""
+    def __init__(self):
+        self.escolhas = {}
+        try:
+            with open(PAPEL, encoding="utf-8") as f:
+                for linha in f.read().splitlines():
+                    tela, tem, caminho = linha.partition("\t")
+                    if tem or linha:
+                        self.escolhas[tela if tem else ""] = caminho if tem else linha
+        except (OSError, UnicodeDecodeError):
+            pass
+
+    def de(self, tela):
+        for c in (self.escolhas.get(tela), self.escolhas.get("")):
+            if c and arquivo_de(c):
+                return arquivo_de(c)
+        try:
+            return subprocess.run([PREPARAR, "--imagem"], capture_output=True, text=True, timeout=5, check=False).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    def trocar(self, caminho, tela=""):
+        if tela:
+            self.escolhas[tela] = caminho
+        else:
+            self.escolhas = {"": caminho}
+        gravar(PAPEL, "".join(f"{t}\t{c}\n" if t else c + "\n" for t, c in self.escolhas.items()))
+
+
+def erro(pai, texto):
+    d = Gtk.MessageDialog(message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.OK, text=texto)
+    d.set_title("Área de trabalho")
+    d.connect("response", lambda j, _r: j.destroy())
+    d.show()
+
+
+def painel(*onde):
+    subprocess.Popen([os.path.join(os.path.dirname(os.path.realpath(__file__)), "configuracoes"), *onde], start_new_session=True)
+
+
+def abrir(caminho, confiar=False):
+    if caminho.endswith(".desktop") and os.path.isfile(caminho):
+        return abrir_atalho(caminho, confiar)
+    try:
+        Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(caminho).get_uri(), Gdk.Display.get_default().get_app_launch_context())
+    except GLib.Error as e:
+        erro(None, "Nenhum programa abriu este arquivo." if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_SUPPORTED) else e.message)
+
+
+def abrir_atalho(caminho, confiar=False, arquivos=()):
+    """Um atalho pode rodar qualquer comando: sem permissão de execução (veio da internet, por exemplo), pergunta antes."""
+    k = GLib.KeyFile()
+    try:
+        k.load_from_file(caminho, GLib.KeyFileFlags.NONE)
+        tipo = k.get_string("Desktop Entry", "Type")
+        if tipo == "Link":
+            url = k.get_string("Desktop Entry", "URL")
+            if urlparse(url).scheme not in ("http", "https", "mailto"):
+                return erro(None, "Este atalho não aponta para um site.")
+            return Gio.AppInfo.launch_default_for_uri(url, Gdk.Display.get_default().get_app_launch_context())
+        app = Gio.DesktopAppInfo.new_from_filename(caminho)
+        if tipo != "Application" or not app:
+            return erro(None, "Este atalho está quebrado: o programa não foi encontrado.")
+        real = os.stat(caminho)
+        if not (confiar or real.st_mode & stat.S_IXUSR or real.st_uid == 0):
+            d = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE, text="Confiar neste atalho?",
+                                  secondary_text=f"Ele vai rodar: {(app.get_commandline() or '')[:300]}")
+            d.set_title("Área de trabalho")
+            d.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Confiar e abrir", Gtk.ResponseType.OK)
+            d.set_default_response(Gtk.ResponseType.CANCEL)
+            def decidiu(j, r):
+                j.destroy()
+                if r == Gtk.ResponseType.OK:
+                    os.chmod(caminho, real.st_mode | stat.S_IXUSR)
+                    abrir_atalho(caminho, True, arquivos)
+            d.connect("response", decidiu)
+            return d.show()
+        app.launch_uris([Gio.File.new_for_path(a).get_uri() for a in arquivos], Gdk.Display.get_default().get_app_launch_context())
+    except GLib.Error as e:
+        erro(None, e.message)
+
+
+class Pergunta(Gtk.Window):
+    """Uma janela pequena com um ou mais campos."""
+    def __init__(self, titulo, campos, botao, feito):
+        super().__init__(title=titulo, resizable=False, window_position=Gtk.WindowPosition.CENTER)
+        V.ligar()
+        self.get_style_context().add_class("dm")
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24)
+        self.campos = []
+        for nome, valor in campos:
+            caixa.add(Gtk.Label(label=nome, xalign=0))
+            e = Gtk.Entry(text=valor, width_chars=38, activates_default=True)
+            caixa.add(e)
+            self.campos.append(e)
+        self.nota = Gtk.Label(xalign=0, wrap=True, max_width_chars=44)
+        self.nota.get_style_context().add_class("dm-nota")
+        caixa.add(self.nota)
+        pe = Gtk.Box(spacing=12)
+        ok, nao = Gtk.Button(label=botao, can_default=True), Gtk.Button(label="Cancelar")
+        ok.get_style_context().add_class("suggested-action")
+        pe.pack_end(ok, False, False, 0)
+        pe.pack_end(nao, False, False, 0)
+        caixa.add(pe)
+        self.add(caixa)
+        self.set_default(ok)
+        nao.connect("clicked", lambda _b: self.destroy())
+        self.connect("key-press-event", lambda _j, e: self.destroy() if e.keyval == Gdk.KEY_Escape else None)
+        def aceitar(_b):
+            problema = feito(*[e.get_text().strip() for e in self.campos])
+            if problema:
+                self.nota.set_text(problema)
+            else:
+                self.destroy()
+        ok.connect("clicked", aceitar)
+        self.show_all()
+        primeiro = self.campos[0]
+        primeiro.grab_focus()
+        ponto = os.path.splitext(primeiro.get_text())[0]
+        primeiro.select_region(0, len(ponto))
+        self.present()
+
+
+def nome_ruim(nome):
+    if not nome or nome in (".", ".."):
+        return "Escreva um nome."
+    if "/" in nome:
+        return "O nome não pode ter barra."
+    return "O nome é longo demais." if len(nome.encode()) > 250 else ""
+
+
+class Grade(Gtk.Window):
+    """Uma página de cartões com setas, sem rolagem: apps ou papéis de parede."""
+    def __init__(self, titulo, colunas, linhas, fazer, buscar=False, extra=None):
+        super().__init__(title=titulo, resizable=False, window_position=Gtk.WindowPosition.CENTER)
+        V.ligar()
+        self.get_style_context().add_class("dm")
+        self.colunas, self.linhas, self.fazer, self.itens, self.vistos, self.pagina = colunas, linhas, fazer, [], [], 0
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=24)
+        topo = Gtk.Box(spacing=12)
+        t = Gtk.Label(label=titulo, xalign=0)
+        t.get_style_context().add_class("dm-titulo")
+        topo.pack_start(t, True, True, 0)
+        if buscar:
+            self.busca = Gtk.SearchEntry(placeholder_text="Buscar", width_chars=26)
+            self.busca.connect("search-changed", lambda b: self.filtrar(b.get_text()))
+            topo.pack_end(self.busca, False, False, 0)
+        caixa.add(topo)
+        self.grade = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True, row_homogeneous=True)
+        caixa.add(self.grade)
+        pe = Gtk.Box(spacing=12)
+        self.antes, self.depois, self.onde = Gtk.Button(label="Anterior"), Gtk.Button(label="Próxima"), Gtk.Label()
+        self.antes.connect("clicked", lambda _b: self.ir(-1))
+        self.depois.connect("clicked", lambda _b: self.ir(1))
+        for w in (self.antes, self.onde, self.depois):
+            pe.pack_start(w, False, False, 0)
+        if extra:
+            b = Gtk.Button(label=extra[0])
+            b.connect("clicked", lambda _b: extra[1](self))
+            pe.pack_end(b, False, False, 0)
+        caixa.add(pe)
+        self.add(caixa)
+        self.connect("key-press-event", lambda _j, e: self.destroy() if e.keyval == Gdk.KEY_Escape else None)
+
+    def encher(self, itens):
+        self.itens = self.vistos = itens
+        self.pagina = 0
+        self.mostrar()
+        self.show_all()
+        if hasattr(self, "busca"):
+            self.busca.grab_focus()
+        self.present()
+
+    def filtrar(self, texto):
+        self.vistos = [i for i in self.itens if texto.casefold() in i[0].casefold()]
+        self.pagina = 0
+        self.mostrar()
+
+    def ir(self, n):
+        self.pagina += n
+        self.mostrar()
+
+    def mostrar(self):
+        por = self.colunas * self.linhas
+        paginas = max(1, -(-len(self.vistos) // por))
+        self.pagina = max(0, min(self.pagina, paginas - 1))
+        for w in self.grade.get_children():
+            w.destroy()
+        for n in range(por):
+            k = self.pagina * por + n
+            w = self.fazer(self, self.vistos[k]) if k < len(self.vistos) else Gtk.Box()
+            self.grade.attach(w, n % self.colunas, n // self.colunas, 1, 1)
+        self.grade.show_all()
+        self.antes.set_sensitive(self.pagina > 0)
+        self.depois.set_sensitive(self.pagina < paginas - 1)
+        self.onde.set_text(f"{self.pagina + 1} de {paginas}")
+
+
+class Item:
+    def __init__(self, caminho):
+        self.caminho, self.nome = caminho, os.path.basename(caminho)
+        self.pasta = os.path.isdir(caminho)
+        try:
+            s = os.stat(caminho)
+            self.tamanho, self.data = s.st_size, s.st_mtime
+        except OSError:  # atalho para algo que sumiu
+            self.tamanho = self.data = 0
+        self.rotulo, self.icone, self.tipo = self.nome, None, ""
+        try:
+            i = Gio.File.new_for_path(caminho).query_info("standard::icon,standard::content-type", Gio.FileQueryInfoFlags.NONE, None)
+            self.icone, self.tipo = i.get_icon(), i.get_content_type() or ""
+        except GLib.Error:
+            self.icone = Gio.ThemedIcon.new("dialog-warning")
+        if self.nome.endswith(".desktop") and not self.pasta:
+            k = GLib.KeyFile()
+            try:
+                k.load_from_file(caminho, GLib.KeyFileFlags.NONE)
+                self.rotulo = k.get_locale_string("Desktop Entry", "Name", None) or self.nome
+                figura = k.get_string("Desktop Entry", "Icon")
+                self.icone = Gio.FileIcon.new(Gio.File.new_for_path(figura)) if figura.startswith("/") else Gio.ThemedIcon.new(figura)
+            except GLib.Error:
+                pass
+
+
+class Mesa:
+    """O que é comum a todas as telas."""
+    def __init__(self):
+        self.pasta = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP) or os.path.expanduser("~/Desktop")
+        # Sem pasta própria, o sistema aponta para a pasta pessoal: ela não vira área de trabalho.
+        self.tem_pasta = os.path.realpath(self.pasta) != os.path.realpath(os.path.expanduser("~"))
+        if self.tem_pasta:
+            try:
+                os.makedirs(self.pasta, exist_ok=True)
+            except OSError as e:
+                print("mesa:", e, file=sys.stderr)
+        self.estado = {"lugares": {}, "ordem": "nome", "icones": True}
+        try:
+            with open(ESTADO, encoding="utf-8") as f:
+                lido = json.load(f)
+            if isinstance(lido.get("lugares"), dict):
+                self.estado["lugares"] = {str(k): [int(v[0]), int(v[1])] for k, v in lido["lugares"].items() if isinstance(v, list) and len(v) == 2}
+            if lido.get("ordem") in ("nome", "tipo", "data", "tamanho"):
+                self.estado["ordem"] = lido["ordem"]
+            self.estado["icones"] = lido.get("icones") is not False
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        self.papel, self.itens, self.escolhidos, self.telas, self.margens, self.uteis = Papel(), [], set(), {}, {}, {}
+        self.figuras, self.minis, self.pedidas, self.recorte, self.relendo = {}, {}, set(), (), 0
+        self.tema = Gtk.IconTheme.get_default()
+        self.tema.connect("changed", lambda _t: (self.figuras.clear(), self.redesenhar()))
+        visor = Gdk.Display.get_default()
+        visor.connect("monitor-added", lambda *_: GLib.timeout_add(300, self.arrumar_telas))
+        visor.connect("monitor-removed", lambda *_: GLib.timeout_add(300, self.arrumar_telas))
+        self.reler()
+        self.arrumar_telas()
+        if self.tem_pasta:
+            try:
+                self.vigia = Gio.File.new_for_path(self.pasta).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                self.vigia.connect("changed", lambda *_: self.reler_logo())
+            except GLib.Error as e:
+                print("mesa:", e.message, file=sys.stderr)
+        self.vigia_papel = Gio.File.new_for_path(PAPEL).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.vigia_papel.connect("changed", lambda *_: self.reler_papel())
+        self.barramento()
+        self.compositor()
+
+    # ---- arquivos ----
+    def reler_logo(self):
+        if self.relendo:
+            GLib.source_remove(self.relendo)
+        def agora():
+            self.relendo = 0
+            self.reler()
+            self.redesenhar()
+            return False
+        self.relendo = GLib.timeout_add(150, agora)
+
+    def reler(self):
+        try:
+            nomes = [n for n in os.listdir(self.pasta) if not n.startswith(".") and not n.endswith("~")] if self.tem_pasta else []
+        except OSError:
+            nomes = []
+        chave = {"nome": lambda i: i.rotulo.casefold(), "tipo": lambda i: (i.tipo, i.rotulo.casefold()), "data": lambda i: -i.data, "tamanho": lambda i: -i.tamanho}[self.estado["ordem"]]
+        self.itens = sorted((Item(os.path.join(self.pasta, n)) for n in nomes), key=lambda i: (not i.pasta, chave(i)))
+        self.escolhidos &= {i.nome for i in self.itens}
+        sobrou = {n: c for n, c in self.estado["lugares"].items() if n in nomes}
+        self.estado["lugares"] = sobrou
+        for c in [c for c in self.minis if c not in {(i.caminho, i.data) for i in self.itens}]:
+            del self.minis[c]
+
+    def guardar(self):
+        try:
+            gravar(ESTADO, json.dumps(self.estado, ensure_ascii=False))
+        except OSError as e:
+            print("mesa:", e, file=sys.stderr)
+
+    def figura(self, item, escala):
+        """O ícone, ou a miniatura quando é foto. A miniatura é feita fora do laço, para a tela não travar."""
+        chave = (item.caminho, item.data)
+        if self.minis.get(chave):
+            return self.minis[chave]
+        if item.tipo.startswith("image/") and chave not in self.minis and chave not in self.pedidas and item.tamanho < 40 << 20:
+            self.pedidas.add(chave)
+            def fazer():
+                try:
+                    p = GdkPixbuf.Pixbuf.new_from_file_at_scale(item.caminho, ICONE * 2, ICONE * 2, True)
+                except GLib.Error:
+                    p = None
+                def pronto():
+                    self.pedidas.discard(chave)
+                    self.minis[chave] = p
+                    self.redesenhar()
+                    return False
+                GLib.idle_add(pronto)
+            threading.Thread(target=fazer, daemon=True).start()
+        nome = item.icone.to_string() if item.icone else "?"
+        if (nome, escala) not in self.figuras:
+            achado = self.tema.lookup_by_gicon_for_scale(item.icone, ICONE, escala, Gtk.IconLookupFlags.FORCE_SIZE) if item.icone else None
+            achado = achado or self.tema.lookup_icon_for_scale("application-x-executable" if item.nome.endswith(".desktop") else "text-x-generic", ICONE, escala, Gtk.IconLookupFlags.FORCE_SIZE)
+            try:
+                self.figuras[nome, escala] = achado.load_icon() if achado else None
+            except GLib.Error:
+                self.figuras[nome, escala] = None
+        return self.figuras[nome, escala]
+
+    def trazer(self, caminhos, mover, destino=None, depois=None):
+        """Copia ou move para a área de trabalho (ou uma pasta dela), sem sobrescrever e sem travar a tela."""
+        destino = destino or self.pasta
+        def fazer():
+            falhas = []
+            for c in caminhos:
+                c = c.rstrip("/") or "/"
+                try:
+                    if os.path.realpath(destino).startswith(os.path.realpath(c) + "/") or os.path.realpath(destino) == os.path.realpath(c):
+                        raise OSError("uma pasta não cabe dentro dela mesma")
+                    if mover and os.path.dirname(os.path.abspath(c)) == os.path.abspath(destino):
+                        continue
+                    alvo = livre(destino, os.path.basename(c))
+                    if mover:
+                        shutil.move(c, alvo)
+                    elif os.path.isdir(c) and not os.path.islink(c):
+                        shutil.copytree(c, alvo, symlinks=True)
+                    else:
+                        shutil.copy2(c, alvo, follow_symlinks=False)
+                except (OSError, shutil.Error) as e:
+                    falhas.append(f"{os.path.basename(c)}: {e.strerror or e}" if isinstance(e, OSError) else os.path.basename(c))
+            def pronto():
+                if falhas:
+                    erro(None, "Não deu para trazer:\n" + "\n".join(falhas[:6]))
+                elif depois:
+                    depois()
+                return False
+            GLib.idle_add(pronto)
+        threading.Thread(target=fazer).start()
+
+    def lixeira(self, itens):
+        falhas = []
+        for i in itens:
+            try:
+                Gio.File.new_for_path(i.caminho).trash(None)
+            except GLib.Error as e:
+                falhas.append(f"{i.nome}: {e.message}")
+        if falhas:
+            erro(None, "Não foi para a lixeira:\n" + "\n".join(falhas[:6]))
+
+    # ---- telas ----
+    def arrumar_telas(self):
+        visor = Gdk.Display.get_default()
+        vivos = [visor.get_monitor(n) for n in range(visor.get_n_monitors())]
+        for m in [m for m in self.telas if m not in vivos]:
+            self.telas.pop(m).destroy()
+        for m in vivos:
+            if m not in self.telas:
+                self.telas[m] = Tela(self, m)
+        self.redesenhar()
+        return False
+
+    def principal(self):
+        """Os ícones ficam em uma tela só: a que começa em 0,0, ou a primeira."""
+        ts = list(self.telas)
+        return next((m for m in ts if (m.get_geometry().x, m.get_geometry().y) == (0, 0)), ts[0] if ts else None)
+
+    def redesenhar(self):
+        for t in self.telas.values():
+            t.queue_draw()
+
+    def reler_papel(self):
+        novo = Papel()
+        if novo.escolhas != self.papel.escolhas:
+            self.papel = novo
+            for t in self.telas.values():
+                t.carregar()
+
+    def trocar_papel(self, caminho, tela=""):
+        caminho = arquivo_de(caminho)
+        if not caminho or not GdkPixbuf.Pixbuf.get_file_info(caminho)[0]:
+            return False
+        self.papel.trocar(caminho, tela)
+        for t in self.telas.values():
+            t.carregar()
+        return True
+
+    # ---- compositor: a área que a barra e a dock deixam livre, e o nome das telas ----
+    def compositor(self):
+        import socket
+        self.resto = b""
+        try:
+            s = socket.socket(socket.AF_UNIX)
+            s.connect(os.environ.get("UMBRIEL_SOCKET", ""))
+            s.sendall(b'{"cmd":"subscribe","events":["outputs"]}\n')
+            s.setblocking(False)
+        except OSError as e:
+            print("mesa: compositor:", e, file=sys.stderr)
+            return
+        self.soquete = s
+        def chegou(*_):
+            try:
+                dados = s.recv(1 << 18)
+            except BlockingIOError:
+                return True
+            except OSError:
+                dados = b""
+            if not dados:
+                Gtk.main_quit()
+                return False
+            *linhas, self.resto = (self.resto + dados).split(b"\n")
+            for l in linhas:
+                try:
+                    e = json.loads(l)
+                    if e.get("event") == "outputs":
+                        self.uteis = {(t["position"]["x"], t["position"]["y"]): (t["name"], t["usable_area"], t["logical_size"]) for t in e["data"] if t["enabled"]}
+                except (ValueError, KeyError, TypeError):
+                    continue
+            for t in self.telas.values():
+                t.conferir_papel()
+            self.redesenhar()
+            return True
+        GLib.io_add_watch(s.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, chegou)
+
+    # ---- D-Bus ----
+    def barramento(self):
+        con = Gio.bus_get_sync(Gio.BusType.SESSION)
+        info = {i.name: i for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces}
+        con.register_object("/PlasmaShell", info["org.kde.PlasmaShell"], self.chamada, None, None)
+        con.register_object("/org/freedesktop/FileManager1", info["org.freedesktop.FileManager1"], self.chamada, None, None)
+        for nome in ("org.kde.plasmashell", "org.freedesktop.FileManager1"):
+            Gio.bus_own_name_on_connection(con, nome, Gio.BusNameOwnerFlags.REPLACE, None, lambda _c, n: print("mesa: sem o nome", n, file=sys.stderr))
+
+    def chamada(self, _c, _q, _caminho, _iface, metodo, args, resposta):
+        a = args.unpack()
+        if metodo == "evaluateScript":
+            try:
+                resposta.return_value(GLib.Variant("(s)", (self.roteiro(a[0]),)))
+            except (ValueError, OSError, GLib.Error) as e:
+                resposta.return_dbus_error("org.freedesktop.DBus.Error.Failed", str(e))
+            return
+        resposta.return_value(None)
+        for uri in list(a[0])[:20]:
+            p = Gio.File.new_for_uri(uri).get_path()
+            if not p or not os.path.lexists(p):
+                continue
+            if metodo == "ShowItemProperties":
+                propriedades(Item(p))
+            else:
+                abrir(p if metodo == "ShowFolders" and os.path.isdir(p) else os.path.dirname(p))
+
+    def roteiro(self, texto):
+        """Dos roteiros do Plasma, entende só papel de parede e margens. Nada é executado."""
+        x, y = re.search(r"r\.x == (-?\d+)", texto), re.search(r"r\.y == (-?\d+)", texto)
+        lugar = (int(x[1]), int(y[1])) if x and y else None
+        tela = self.uteis.get(lugar, ("",))[0] if len(self.uteis) > 1 else ""
+        margens = re.search(r"gurimMargemTopo: (\d+), gurimMargemBase: (\d+), gurimMargemEsquerda: (\d+), gurimMargemDireita: (\d+)", texto)
+        if margens and lugar:
+            self.margens[lugar] = [min(int(v), 400) for v in margens.groups()]
+            self.redesenhar()
+            return "1\n"
+        troca = re.search(r"""writeConfig\(\s*["']Image["']\s*,\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')""", texto)
+        if troca:
+            s = troca[1]
+            caminho = json.loads(s) if s[0] == '"' else re.sub(r"\\(.)", r"\1", s[1:-1])
+            if not self.trocar_papel(caminho, tela):
+                raise ValueError("Esta imagem não abre.")
+            return ""
+        if "readConfig" in texto and "Image" in texto:
+            return "2\t\t" + GLib.filename_to_uri(self.papel.de(tela) or "/") + "\n"
+        return ""
+
+
+def propriedades(item):
+    try:
+        s = os.lstat(item.caminho)
+    except OSError as e:
+        return erro(None, e.strerror)
+    linhas = [("Nome", item.nome), ("Tipo", "Pasta" if item.pasta else Gio.content_type_get_description(item.tipo) if item.tipo else "Atalho quebrado"),
+              ("Onde", os.path.dirname(item.caminho)), ("Mudou em", time.strftime("%d/%m/%Y %H:%M", time.localtime(s.st_mtime)))]
+    if os.path.islink(item.caminho):
+        linhas.append(("Aponta para", os.readlink(item.caminho)))
+    if not item.pasta:
+        linhas.insert(2, ("Tamanho", GLib.format_size(item.tamanho)))
+    j = Gtk.Window(title="Propriedades", resizable=False, window_position=Gtk.WindowPosition.CENTER)
+    V.ligar()
+    j.get_style_context().add_class("dm")
+    g = Gtk.Grid(column_spacing=20, row_spacing=10, margin=24)
+    for n, (a, b) in enumerate(linhas):
+        r = Gtk.Label(label=a, xalign=0)
+        r.get_style_context().add_class("dm-nota")
+        g.attach(r, 0, n, 1, 1)
+        g.attach(Gtk.Label(label=b, xalign=0, selectable=True, can_focus=False, ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=52), 1, n, 1, 1)
+    j.add(g)
+    j.connect("key-press-event", lambda _j, e: j.destroy() if e.keyval == Gdk.KEY_Escape else None)
+    j.show_all()
+    j.present()
+
+
+class Tela(Gtk.Window):
+    """O fundo de um monitor."""
+    def __init__(self, mesa, monitor):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL, app_paintable=True)
+        self.mesa, self.monitor, self.papel, self.fundo, self.pedido = mesa, monitor, None, None, 0
+        self.aperto = self.laco = self.sobre = None
+        self.casas = {}
+        Camada.init_for_window(self)
+        Camada.set_namespace(self, "gurim-mesa")
+        Camada.set_layer(self, Camada.Layer.BACKGROUND)
+        Camada.set_monitor(self, monitor)
+        for b in (Camada.Edge.TOP, Camada.Edge.BOTTOM, Camada.Edge.LEFT, Camada.Edge.RIGHT):
+            Camada.set_anchor(self, b, True)
+        Camada.set_exclusive_zone(self, -1)
+        Camada.set_keyboard_mode(self, Camada.KeyboardMode.ON_DEMAND)
+        E = Gdk.EventMask
+        self.add_events(E.BUTTON_PRESS_MASK | E.BUTTON_RELEASE_MASK | E.POINTER_MOTION_MASK | E.KEY_PRESS_MASK)
+        alvos = [Gtk.TargetEntry.new("text/uri-list", 0, 0)]
+        self.alvos = Gtk.TargetList.new(alvos)
+        self.drag_dest_set(Gtk.DestDefaults.MOTION | Gtk.DestDefaults.HIGHLIGHT, alvos, Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
+        for sinal, f in (("draw", self.desenhar), ("button-press-event", self.apertou), ("button-release-event", self.soltou), ("motion-notify-event", self.moveu),
+                         ("key-press-event", self.tecla), ("drag-data-get", self.dar), ("drag-drop", self.largou), ("drag-data-received", self.recebeu),
+                         ("size-allocate", lambda *_: self.carregar()), ("notify::scale-factor", lambda *_: self.carregar()),
+                         ("selection-get", self.copiado_pedido), ("selection-clear-event", lambda *_: False), ("popup-menu", lambda *_: self.menu(None) or True)):
+            self.connect(sinal, f)
+        self.show()
+
+    # ---- papel de parede ----
+    def lugar(self):
+        g = self.monitor.get_geometry()
+        return g.x, g.y
+
+    def conferir_papel(self):
+        if self.papel and self.mesa.papel.de(self.nome()) != self.papel[0]:
+            self.carregar()
+
+    def nome(self):
+        return self.mesa.uteis.get(self.lugar(), ("",))[0]
+
+    def carregar(self):
+        l, a, e = self.get_allocated_width(), self.get_allocated_height(), self.get_scale_factor()
+        caminho = self.mesa.papel.de(self.nome())
+        try:
+            pedido = (caminho, l * e, a * e, os.stat(caminho).st_mtime_ns if caminho else 0)
+        except OSError:
+            pedido = ("", l * e, a * e, 0)
+        if l < 64 or a < 64 or pedido == self.papel:
+            return
+        self.papel = pedido
+        self.pedido += 1
+        vez = self.pedido
+        def fazer():
+            p = None
+            try:
+                _, li, ai = GdkPixbuf.Pixbuf.get_file_info(caminho)
+                if li and ai and li * ai < 400_000_000:
+                    k = max(pedido[1] / li, pedido[2] / ai)
+                    p = GdkPixbuf.Pixbuf.new_from_file_at_scale(caminho, max(1, round(li * k)), max(1, round(ai * k)), False)
+            except (GLib.Error, TypeError) as x:
+                print("mesa: papel de parede:", x, file=sys.stderr)
+            def pronto():
+                if vez == self.pedido:
+                    self.fundo = Gdk.cairo_surface_create_from_pixbuf(p, e, self.get_window()) if p else None
+                    self.queue_draw()
+                return False
+            GLib.idle_add(pronto)
+        threading.Thread(target=fazer, daemon=True).start()
+
+    # ---- ícones ----
+    def area(self):
+        """O espaço livre: o que o compositor diz e o que a Ilha pede para a dock, o maior dos dois."""
+        x, y, l, a = 0, 0, self.get_allocated_width(), self.get_allocated_height()
+        topo = base = esq = dir_ = 0
+        u = self.mesa.uteis.get(self.lugar())
+        if u:
+            ux, uy = u[1]["x"], u[1]["y"]
+            gx, gy = self.lugar()
+            topo, esq = max(0, uy - gy), max(0, ux - gx)
+            base, dir_ = max(0, u[2]["height"] - topo - u[1]["height"]), max(0, u[2]["width"] - esq - u[1]["width"])
+        m = self.mesa.margens.get(self.lugar(), [0, 0, 0, 0])
+        topo, base, esq, dir_ = max(topo, m[0]), max(base, m[1]), max(esq, m[2]), max(dir_, m[3])
+        return x + esq + FOLGA, y + topo + FOLGA, l - esq - dir_ - 2 * FOLGA, a - topo - base - 2 * FOLGA
+
+    def cabem(self):
+        _, _, l, a = self.area()
+        return max(1, int(l // LADO)), max(1, int(a // ALTO))
+
+    def distribuir(self):
+        self.casas = {}
+        if not self.mesa.estado["icones"] or self.mesa.principal() is not self.monitor:
+            return
+        cols, lins = self.cabem()
+        usados = {}
+        for i in self.mesa.itens:
+            c = self.mesa.estado["lugares"].get(i.nome)
+            if c and 0 <= c[0] < cols and 0 <= c[1] < lins and tuple(c) not in usados:
+                usados[tuple(c)] = i
+        livres = ((c, l) for c in range(cols) for l in range(lins) if (c, l) not in usados)
+        postos = {i.nome for i in usados.values()}
+        for i in self.mesa.itens:
+            if i.nome not in postos:
+                casa = next(livres, None)
+                if casa is None:
+                    break
+                usados[casa] = i
+        self.casas = usados
+
+    def canto(self, casa):
+        x, y, _, _ = self.area()
+        return x + casa[0] * LADO, y + casa[1] * ALTO
+
+    def casa_em(self, px, py):
+        x, y, _, _ = self.area()
+        cols, lins = self.cabem()
+        return max(0, min(cols - 1, int((px - x) // LADO))), max(0, min(lins - 1, int((py - y) // ALTO)))
+
+    def item_em(self, px, py):
+        for casa, i in self.casas.items():
+            x, y = self.canto(casa)
+            if x + 6 <= px < x + LADO - 6 and y + 2 <= py < y + ALTO - 4:
+                return i
+        return None
+
+    def desenhar(self, _w, c):
+        c.set_operator(cairo.OPERATOR_SOURCE)
+        c.set_source_rgb(0.039, 0.078, 0.188)
+        c.paint()
+        c.set_operator(cairo.OPERATOR_OVER)
+        l, a, e = self.get_allocated_width(), self.get_allocated_height(), self.get_scale_factor()
+        if self.fundo:
+            c.set_source_surface(self.fundo, (l - self.fundo.get_width() / e) / 2, (a - self.fundo.get_height() / e) / 2)
+            c.paint()
+        self.distribuir()
+        for casa, i in self.casas.items():
+            self.desenhar_item(c, i, *self.canto(casa), e)
+        if self.laco:
+            x0, y0, x1, y1 = self.laco
+            c.rectangle(min(x0, x1) + .5, min(y0, y1) + .5, abs(x1 - x0), abs(y1 - y0))
+            c.set_source_rgba(1, 1, 1, .12)
+            c.fill_preserve()
+            c.set_source_rgba(1, 1, 1, .55)
+            c.set_line_width(1)
+            c.stroke()
+        return False
+
+    def desenhar_item(self, c, i, x, y, e):
+        escolhido = i.nome in self.mesa.escolhidos
+        if escolhido or self.sobre == i.nome:
+            r, x0, y0, l, a = 8, x + 4, y + 2, LADO - 8, ALTO - 6
+            c.new_sub_path()
+            for cx, cy, g in ((x0 + l - r, y0 + r, -90), (x0 + l - r, y0 + a - r, 0), (x0 + r, y0 + a - r, 90), (x0 + r, y0 + r, 180)):
+                c.arc(cx, cy, r, g * 3.14159 / 180, (g + 90) * 3.14159 / 180)
+            c.close_path()
+            c.set_source_rgba(1, 1, 1, .24 if escolhido else .12)
+            c.fill()
+        f = self.mesa.figura(i, e)
+        if f:
+            k = min(ICONE / f.get_width(), ICONE / f.get_height())
+            c.save()
+            c.translate(x + (LADO - f.get_width() * k) / 2, y + 8 + (ICONE - f.get_height() * k) / 2)
+            c.scale(k, k)
+            Gdk.cairo_set_source_pixbuf(c, f, 0, 0)
+            c.paint_with_alpha(.45 if i.nome in self.mesa.recorte else 1)
+            c.restore()
+        t = PangoCairo.create_layout(c)
+        t.set_font_description(Pango.FontDescription("Inter Medium 9.5"))
+        t.set_width((LADO - 12) * Pango.SCALE)
+        t.set_height(-2)
+        t.set_wrap(Pango.WrapMode.WORD_CHAR)
+        t.set_ellipsize(Pango.EllipsizeMode.END)
+        t.set_alignment(Pango.Alignment.CENTER)
+        t.set_text(i.rotulo, -1)
+        for dx, dy, cor in ((0, 1, (0, 0, 0, .75)), (1, 0, (0, 0, 0, .35)), (-1, 0, (0, 0, 0, .35)), (0, 0, (1, 1, 1, 1))):
+            c.move_to(x + 6 + dx, y + 70 + dy)
+            c.set_source_rgba(*cor)
+            PangoCairo.show_layout(c, t)
+
+    # ---- mouse ----
+    def apertou(self, _w, ev):
+        i, m = self.item_em(ev.x, ev.y), self.mesa
+        ctrl = ev.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)
+        if ev.type == Gdk.EventType.DOUBLE_BUTTON_PRESS and ev.button == 1 and i:
+            self.aperto = None
+            abrir(i.caminho)
+            return True
+        if ev.type != Gdk.EventType.BUTTON_PRESS:
+            return True
+        if i and ctrl and ev.button == 1:
+            m.escolhidos ^= {i.nome}
+        elif i and i.nome not in m.escolhidos:
+            m.escolhidos = {i.nome}
+        elif not i and not ctrl:
+            m.escolhidos = set()
+        if ev.button == 1:
+            self.aperto = (ev.x, ev.y, i, set(m.escolhidos))
+        elif ev.button == 3:
+            self.menu(ev)
+        m.redesenhar()
+        return True
+
+    def moveu(self, _w, ev):
+        if not self.aperto:
+            i = self.item_em(ev.x, ev.y)
+            nome = i.nome if i else None
+            if nome != self.sobre:
+                self.sobre = nome
+                self.set_tooltip_text(i.rotulo if i and len(i.rotulo) > 24 else None)
+                self.queue_draw()
+            return True
+        x, y, i, antes = self.aperto
+        if i:
+            if self.drag_check_threshold(int(x), int(y), int(ev.x), int(ev.y)):
+                self.aperto, self.pego = None, (x, y)
+                ctx = self.drag_begin_with_coordinates(self.alvos, Gdk.DragAction.COPY | Gdk.DragAction.MOVE, 1, ev, int(x), int(y))
+                f = self.mesa.figura(i, 1)
+                if ctx and f:
+                    Gtk.drag_set_icon_pixbuf(ctx, f, f.get_width() // 2, f.get_height() // 2)
+            return True
+        self.laco = (x, y, ev.x, ev.y)
+        x0, x1, y0, y1 = min(x, ev.x), max(x, ev.x), min(y, ev.y), max(y, ev.y)
+        dentro = set()
+        for casa, k in self.casas.items():
+            cx, cy = self.canto(casa)
+            if cx + 12 < x1 and cx + LADO - 12 > x0 and cy + 6 < y1 and cy + ALTO - 10 > y0:
+                dentro.add(k.nome)
+        self.mesa.escolhidos = antes | dentro
+        self.queue_draw()
+        return True
+
+    def soltou(self, _w, ev):
+        if ev.button == 1:
+            if self.aperto and self.aperto[2] and not self.laco and not ev.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK):
+                self.mesa.escolhidos = {self.aperto[2].nome}
+            self.aperto = self.laco = None
+            self.queue_draw()
+        return True
+
+    # ---- arrastar e soltar ----
+    def dar(self, _w, _ctx, dados, _info, _hora):
+        dados.set_uris([Gio.File.new_for_path(i.caminho).get_uri() for i in self.marcados()])
+
+    def largou(self, w, ctx, x, y, hora):
+        self.drag_get_data(ctx, Gdk.Atom.intern("text/uri-list", False), hora)
+        return True
+
+    def recebeu(self, _w, ctx, x, y, dados, _info, hora):
+        m, alvo = self.mesa, self.item_em(x, y)
+        caminhos = [p for p in (Gio.File.new_for_uri(u).get_path() for u in dados.get_uris() or []) if p]
+        daqui = Gtk.drag_get_source_widget(ctx) is not None
+        nomes = {i.nome for i in self.marcados()} if daqui else set()
+        mover = daqui or ctx.get_selected_action() == Gdk.DragAction.MOVE
+        # Quem apaga o original é quem move o arquivo, nunca o app de origem.
+        Gtk.drag_finish(ctx, bool(caminhos), False, hora)
+        if alvo and alvo.nome not in nomes and caminhos:
+            if alvo.pasta:
+                return m.trazer(caminhos, mover, alvo.caminho)
+            if alvo.nome.endswith(".desktop"):
+                return abrir_atalho(alvo.caminho, False, caminhos)
+        casa = self.casa_em(x, y)
+        if daqui:
+            origem = self.casa_em(*self.pego)
+            self.levar(nomes, casa[0] - origem[0], casa[1] - origem[1])
+        elif caminhos:
+            m.estado["lugares"][os.path.basename(caminhos[0])] = list(casa)
+            m.trazer(caminhos, mover)
+
+    def levar(self, nomes, dc, dl):
+        """Muda os escolhidos de casa e fixa o lugar dos outros, para nada mais sair do lugar."""
+        cols, lins = self.cabem()
+        lugares = {i.nome: list(c) for c, i in self.casas.items()}
+        ocupadas = {tuple(c) for n, c in lugares.items() if n not in nomes}
+        for n in sorted(nomes & set(lugares), key=lambda n: lugares[n]):
+            c, l = max(0, min(cols - 1, lugares[n][0] + dc)), max(0, min(lins - 1, lugares[n][1] + dl))
+            if (c, l) in ocupadas:
+                c, l = min(((a, b) for a in range(cols) for b in range(lins) if (a, b) not in ocupadas), key=lambda q: (q[0] - c) ** 2 + (q[1] - l) ** 2, default=(c, l))
+            ocupadas.add((c, l))
+            lugares[n] = [c, l]
+        self.mesa.estado["lugares"].update(lugares)
+        self.mesa.guardar()
+        self.mesa.redesenhar()
+
+    # ---- copiar e colar ----
+    def copiar(self, recortar=False):
+        itens = self.marcados()
+        if not itens:
+            return
+        self.copiados = ("cut" if recortar else "copy", [Gio.File.new_for_path(i.caminho).get_uri() for i in itens])
+        self.mesa.recorte = {i.nome for i in itens} if recortar else ()
+        Gtk.selection_clear_targets(self, Gdk.SELECTION_CLIPBOARD)
+        for n, alvo in enumerate((COPIADOS, "text/uri-list", "application/x-kde-cutselection", "text/plain;charset=utf-8", "UTF8_STRING")):
+            Gtk.selection_add_target(self, Gdk.SELECTION_CLIPBOARD, Gdk.Atom.intern(alvo, False), n)
+        Gtk.selection_owner_set(self, Gdk.SELECTION_CLIPBOARD, Gtk.get_current_event_time())
+        self.mesa.redesenhar()
+
+    def copiado_pedido(self, _w, dados, info, _hora):
+        modo, uris = self.copiados
+        texto = {0: "\n".join([modo, *uris]), 1: "".join(u + "\r\n" for u in uris), 2: "1" if modo == "cut" else "0"}.get(
+            info, "\n".join(Gio.File.new_for_uri(u).get_path() for u in uris))
+        dados.set(dados.get_target(), 8, texto.encode())
+
+    def colar(self):
+        area, m = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD), self.mesa
+        def imagem(_a, p, *_):
+            if p:
+                try:
+                    p.savev(livre(m.pasta, "Imagem colada.png"), "png", [], [])
+                except GLib.Error as e:
+                    erro(None, e.message)
+        def lista(_a, d, *_):
+            uris = d.get_uris() or [] if d.get_length() > 0 else []
+            caminhos = [p for p in (Gio.File.new_for_uri(u).get_path() for u in uris) if p]
+            if caminhos:
+                m.trazer(caminhos, False)
+            else:
+                area.request_image(imagem)
+        def especial(_a, d, *_):
+            linhas = (d.get_data() or b"").decode("utf-8", "replace").split("\n") if d.get_length() > 0 else []
+            caminhos = [p for p in (Gio.File.new_for_uri(u.strip()).get_path() for u in linhas[1:] if u.strip()) if p]
+            if linhas[:1] in (["cut"], ["copy"]) and caminhos:
+                def depois():
+                    if linhas[0] == "cut":
+                        m.recorte = ()
+                        area.clear()
+                m.trazer(caminhos, linhas[0] == "cut", None, depois)
+            else:
+                area.request_contents(Gdk.Atom.intern("text/uri-list", False), lista)
+        area.request_contents(Gdk.Atom.intern(COPIADOS, False), especial)
+
+    # ---- teclado ----
+    def marcados(self):
+        return [i for i in self.mesa.itens if i.nome in self.mesa.escolhidos]
+
+    def tecla(self, _w, ev):
+        m, k, ctrl = self.mesa, ev.keyval, ev.state & Gdk.ModifierType.CONTROL_MASK
+        letra = chr(Gdk.keyval_to_unicode(k)).lower() if Gdk.keyval_to_unicode(k) else ""
+        marcados = self.marcados()
+        if ctrl and letra in "acxv" and letra:
+            if letra == "a":
+                m.escolhidos = {i.nome for i in self.casas.values()}
+            else:
+                {"c": self.copiar, "x": lambda: self.copiar(True), "v": self.colar}[letra]()
+        elif k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            for i in marcados[:10]:
+                abrir(i.caminho)
+        elif k == Gdk.KEY_Delete and marcados:
+            m.lixeira(marcados)
+        elif k == Gdk.KEY_F2 and len(marcados) == 1:
+            self.renomear(marcados[0])
+        elif k == Gdk.KEY_F5:
+            m.reler_logo()
+        elif k == Gdk.KEY_Escape:
+            m.escolhidos, m.recorte = set(), ()
+        elif k == Gdk.KEY_Menu:
+            self.menu(None)
+        elif k in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down) and self.casas:
+            dc, dl = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0), Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}[k]
+            atual = next((c for c, i in self.casas.items() if i.nome in m.escolhidos), None)
+            frente = [c for c in self.casas if atual and (c[0] - atual[0]) * dc + (c[1] - atual[1]) * dl > 0]
+            if not atual:
+                m.escolhidos = {self.casas[min(self.casas)].nome}
+            elif frente:
+                m.escolhidos = {self.casas[min(frente, key=lambda c: abs(c[0] - atual[0]) * (1 if dc else 4) + abs(c[1] - atual[1]) * (1 if dl else 4))].nome}
+        else:
+            return False
+        m.redesenhar()
+        return True
+
+    # ---- menus ----
+    def menu(self, ev):
+        itens = self.marcados()
+        self.aberto = Gtk.Menu()
+        (self.menu_item if itens else self.menu_fundo)(self.aberto, itens)
+        self.aberto.attach_to_widget(self, None)
+        self.aberto.show_all()
+        if ev:
+            self.aberto.popup_at_pointer(ev)
+        else:
+            casa = next((c for c, i in self.casas.items() if i.nome in self.mesa.escolhidos), (0, 0))
+            r = Gdk.Rectangle()
+            r.x, r.y = (int(v) + 40 for v in self.canto(casa))
+            r.width = r.height = 1
+            self.aberto.popup_at_rect(self.get_window(), r, Gdk.Gravity.SOUTH_EAST, Gdk.Gravity.NORTH_WEST, None)
+
+    @staticmethod
+    def por(menu, nome, f=None, ligado=True, icone="", tecla="", marca=None):
+        return V.item(menu, nome, f, icone, tecla, ligado, marca)
+
+    def menu_item(self, menu, itens):
+        um = itens[0] if len(itens) == 1 else None
+        self.por(menu, "Abrir", lambda: [abrir(i.caminho) for i in itens[:10]], icone="document-open", tecla="Enter")
+        if um and not um.pasta and um.tipo and not um.nome.endswith(".desktop"):
+            sub = Gtk.Menu()
+            for app in Gio.AppInfo.get_recommended_for_type(um.tipo)[:12]:
+                self.por(sub, app.get_display_name(), lambda app=app: self.abrir_com(app, um))
+            if sub.get_children():
+                self.por(menu, "Abrir com", icone="document-open").set_submenu(sub)
+        if um and um.tipo.startswith("image/"):
+            self.por(menu, "Usar como papel de parede", lambda: self.mesa.trocar_papel(um.caminho) or erro(None, "Não consegui abrir essa imagem."), icone="preferences-desktop-wallpaper")
+        self.por(menu, None)
+        self.por(menu, "Recortar", lambda: self.copiar(True), icone="edit-cut", tecla="Ctrl+X")
+        self.por(menu, "Copiar", self.copiar, icone="edit-copy", tecla="Ctrl+C")
+        self.por(menu, "Copiar o caminho", lambda: Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("\n".join(i.caminho for i in itens), -1), icone="edit-copy")
+        self.por(menu, None)
+        if um:
+            self.por(menu, "Renomear", lambda: self.renomear(um), icone="document-edit", tecla="F2")
+        self.por(menu, "Mover para a lixeira", lambda: self.mesa.lixeira(itens), icone="user-trash", tecla="Del")
+        if um:
+            self.por(menu, None)
+            self.por(menu, "Propriedades", lambda: propriedades(um), icone="document-properties", tecla="Alt+Enter")
+
+    @staticmethod
+    def abrir_com(app, item):
+        try:
+            app.launch([Gio.File.new_for_path(item.caminho)], Gdk.Display.get_default().get_app_launch_context())
+        except GLib.Error as e:
+            erro(None, e.message)
+
+    def menu_fundo(self, menu, _itens):
+        m, e, pode = self.mesa, self.mesa.estado, self.mesa.tem_pasta
+        self.por(menu, "Nova pasta", self.nova_pasta, pode, icone="folder-new")
+        self.por(menu, "Novo arquivo de texto", self.novo_texto, pode, icone="document-new")
+        sub = Gtk.Menu()
+        self.por(sub, "Aplicativo", self.atalho_de_app, icone="application-x-executable")
+        self.por(sub, "Arquivo", lambda: self.atalho_de_arquivo(False), icone="text-x-generic")
+        self.por(sub, "Pasta", lambda: self.atalho_de_arquivo(True), icone="folder")
+        self.por(sub, "Site", self.atalho_de_site, icone="internet-web-browser")
+        self.por(menu, "Adicionar atalho", None, pode, icone="list-add").set_submenu(sub)
+        self.por(menu, None)
+        self.por(menu, "Colar", self.colar, pode, icone="edit-paste", tecla="Ctrl+V")
+        self.por(menu, "Selecionar tudo", lambda: (setattr(m, "escolhidos", {i.nome for i in self.casas.values()}), m.redesenhar()), bool(self.casas), icone="edit-select-all", tecla="Ctrl+A")
+        self.por(menu, None)
+        ordem = Gtk.Menu()
+        for chave, nome in (("nome", "Nome"), ("tipo", "Tipo"), ("data", "Data"), ("tamanho", "Tamanho")):
+            self.por(ordem, nome, lambda chave=chave: self.ordenar(chave), marca=e["ordem"] == chave)
+        self.por(menu, "Ordenar por", icone="view-sort-ascending").set_submenu(ordem)
+        self.por(menu, "Alinhar ícones", lambda: self.ordenar(e["ordem"]), icone="view-grid")
+        self.por(menu, "Mostrar ícones", lambda: (e.update(icones=not e["icones"]), m.guardar(), m.redesenhar()), marca=bool(e["icones"]))
+        self.por(menu, None)
+        self.por(menu, "Abrir no gerenciador de arquivos", lambda: abrir(m.pasta), pode, icone="system-file-manager")
+        self.por(menu, "Abrir terminal aqui", self.terminal, pode, icone="utilities-terminal")
+        self.por(menu, None)
+        self.por(menu, "Papel de parede", self.papeis, icone="preferences-desktop-wallpaper")
+        try:
+            with open(MODO, encoding="utf-8") as f:
+                tile = f.read().strip() == "tile"
+        except OSError:
+            tile = False
+        self.por(menu, "Modo Tile", lambda: Gio.bus_get_sync(Gio.BusType.SESSION).call(
+            "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", GLib.Variant("(s)", ("Edit Tiles",)), None, Gio.DBusCallFlags.NONE, 3000, None, None), marca=tile)
+        self.por(menu, None)
+        self.por(menu, "Resolução da tela", lambda: painel("telas", "resolucao"), icone="video-display")
+        self.por(menu, "Configurações", lambda: painel("tema"), icone="preferences-system")
+
+    def ordenar(self, chave):
+        m = self.mesa
+        m.estado.update(ordem=chave, lugares={})
+        m.guardar()
+        m.reler()
+        m.redesenhar()
+
+    def terminal(self):
+        for c in (["gurim-terminal", "--nova-janela", "--pasta", self.mesa.pasta], ["konsole", "--workdir", self.mesa.pasta], ["x-terminal-emulator"]):
+            if shutil.which(c[0]):
+                return subprocess.Popen(c, cwd=self.mesa.pasta, start_new_session=True)
+        return erro(None, "Nenhum terminal instalado.")
+
+    def tentar(self, f, *a):
+        try:
+            f(*a)
+            return ""
+        except FileExistsError:
+            return "Já existe um item com esse nome."
+        except OSError as e:
+            return e.strerror or str(e)
+
+    def nova_pasta(self):
+        Pergunta("Nova pasta", [("Nome", os.path.basename(livre(self.mesa.pasta, "Nova pasta")))], "Criar",
+                 lambda n: nome_ruim(n) or self.tentar(os.mkdir, os.path.join(self.mesa.pasta, n)))
+
+    def novo_texto(self):
+        def criar(n):
+            def f():
+                with open(os.path.join(self.mesa.pasta, n), "x", encoding="utf-8"):
+                    pass
+            return nome_ruim(n) or self.tentar(f)
+        Pergunta("Novo arquivo de texto", [("Nome", os.path.basename(livre(self.mesa.pasta, "Novo texto.txt")))], "Criar", criar)
+
+    def renomear(self, item):
+        atalho = item.nome.endswith(".desktop") and item.rotulo != item.nome
+        def mudar(n):
+            if n == (item.rotulo if atalho else item.nome):
+                return ""
+            if atalho:  # no atalho, o que a pessoa vê é o nome de dentro
+                if not n or "\n" in n:
+                    return "Escreva um nome."
+                k = GLib.KeyFile()
+                try:
+                    k.load_from_file(item.caminho, GLib.KeyFileFlags.KEEP_COMMENTS | GLib.KeyFileFlags.KEEP_TRANSLATIONS)
+                    for lingua in ("pt_BR", "pt"):
+                        try:
+                            k.remove_key("Desktop Entry", f"Name[{lingua}]")
+                        except GLib.Error:
+                            pass
+                    k.set_string("Desktop Entry", "Name", n)
+                    modo = os.stat(item.caminho).st_mode
+                    k.save_to_file(item.caminho)
+                    os.chmod(item.caminho, modo)
+                except (GLib.Error, OSError) as e:
+                    return str(e)
+                return ""
+            alvo = os.path.join(self.mesa.pasta, n)
+            if nome_ruim(n):
+                return nome_ruim(n)
+            if os.path.lexists(alvo):
+                return "Já existe um item com esse nome."
+            falha = self.tentar(os.rename, item.caminho, alvo)
+            lugares = self.mesa.estado["lugares"]
+            if not falha and item.nome in lugares:
+                lugares[n] = lugares.pop(item.nome)
+                self.mesa.guardar()
+            return falha
+        Pergunta("Renomear", [("Nome", item.rotulo if atalho else item.nome)], "Renomear", mudar)
+
+    # ---- atalhos ----
+    def atalho_de_app(self):
+        def cartao(j, item):
+            nome, app = item
+            b, c = Gtk.Button(), Gtk.Box(spacing=10)
+            b.get_style_context().add_class("dm-item")
+            c.add(Gtk.Image.new_from_gicon(app.get_icon() or Gio.ThemedIcon.new("application-x-executable"), Gtk.IconSize.DIALOG))
+            c.get_children()[0].set_pixel_size(32)
+            c.add(Gtk.Label(label=nome, xalign=0, ellipsize=Pango.EllipsizeMode.END, width_chars=18, max_width_chars=18))
+            b.add(c)
+            def criar(_b):
+                alvo = livre(self.mesa.pasta, os.path.basename(app.get_filename()))
+                falha = self.tentar(shutil.copyfile, app.get_filename(), alvo) or self.tentar(os.chmod, alvo, 0o744)
+                j.destroy()
+                if falha:
+                    erro(None, falha)
+            b.connect("clicked", criar)
+            return b
+        apps = sorted(((a.get_display_name(), a) for a in Gio.AppInfo.get_all() if a.should_show() and a.get_filename()), key=lambda i: i[0].casefold())
+        Grade("Atalho de aplicativo", 4, 6, cartao, buscar=True).encher(apps)
+
+    def atalho_de_arquivo(self, pasta):
+        d = Gtk.FileChooserNative.new("Escolher pasta" if pasta else "Escolher arquivo", None, Gtk.FileChooserAction.SELECT_FOLDER if pasta else Gtk.FileChooserAction.OPEN, "Criar atalho", "Cancelar")
+        def veio(j, r):
+            if r == Gtk.ResponseType.ACCEPT and j.get_filename():
+                falha = self.tentar(os.symlink, j.get_filename(), livre(self.mesa.pasta, os.path.basename(j.get_filename())))
+                if falha:
+                    erro(None, falha)
+            self.escolhedor = None
+        d.connect("response", veio)
+        self.escolhedor = d
+        d.show()
+
+    def atalho_de_site(self):
+        def criar(url, nome):
+            if "://" not in url:
+                url = "https://" + url
+            partes = urlparse(url)
+            try:
+                certo = partes.scheme in ("http", "https") and partes.port != 0 and re.fullmatch(r"localhost|[^\s.]+(\.[^\s.]+)+", partes.hostname or "")
+            except ValueError:  # porta que não é número
+                certo = False
+            if not certo or re.search(r"\s", url):
+                return "Escreva o endereço do site, como gurimos.com."
+            nome = nome or partes.hostname
+            k = GLib.KeyFile()
+            for chave, valor in (("Type", "Link"), ("Name", nome), ("URL", url), ("Icon", "text-html")):
+                k.set_string("Desktop Entry", chave, valor)
+            try:
+                k.save_to_file(livre(self.mesa.pasta, (nome.replace("/", "-").lstrip(".")[:80] or "Site") + ".desktop"))
+            except GLib.Error as e:
+                return e.message
+            return ""
+        Pergunta("Atalho de site", [("Endereço", ""), ("Nome", "")], "Criar", criar)
+
+    # ---- escolher o papel de parede ----
+    def papeis(self):
+        achados = [(os.path.basename(p).replace("Gurim-", ""), p) for p in sorted(glob.glob("/usr/share/wallpapers/*/"[:-1])) if arquivo_de(p)]
+        minhas = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or ""
+        for pasta in sorted(glob.glob(os.path.join(glob.escape(minhas), "*allpaper*"))) if minhas else []:
+            achados = [(os.path.splitext(os.path.basename(f))[0], f) for f in sorted(glob.glob(os.path.join(glob.escape(pasta), "*"))) if f.lower().endswith(IMAGENS)] + achados
+        tela = self.nome() if len(self.mesa.telas) > 1 else ""
+        def usar(caminho):
+            if not self.mesa.trocar_papel(caminho, tela):
+                erro(None, "Não consegui abrir essa imagem.")
+        def cartao(_j, item):
+            nome, caminho = item
+            b, c, foto = Gtk.Button(tooltip_text=nome), Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), Gtk.Image()
+            b.get_style_context().add_class("dm-item")
+            foto.set_size_request(208, 117)
+            c.add(foto)
+            c.add(Gtk.Label(label=nome, ellipsize=Pango.EllipsizeMode.END, max_width_chars=24))
+            b.add(c)
+            b.connect("clicked", lambda _b: usar(caminho))
+            vivo = [True]
+            b.connect("destroy", lambda _b: vivo.clear())
+            def fazer():
+                try:
+                    p = GdkPixbuf.Pixbuf.new_from_file_at_scale(arquivo_de(caminho), 208, 117, True)
+                except (GLib.Error, TypeError):
+                    return
+                GLib.idle_add(lambda: (foto.set_from_pixbuf(p) if vivo else None) and False)
+            threading.Thread(target=fazer, daemon=True).start()
+            return b
+        def outra(j):
+            d = Gtk.FileChooserNative.new("Escolher imagem", j, Gtk.FileChooserAction.OPEN, "Usar", "Cancelar")
+            f = Gtk.FileFilter()
+            f.set_name("Imagens")
+            f.add_pixbuf_formats()
+            d.add_filter(f)
+            d.connect("response", lambda q, r: usar(q.get_filename()) if r == Gtk.ResponseType.ACCEPT and q.get_filename() else None)
+            self.escolhedor = d
+            d.show()
+        Grade("Papel de parede", 4, 3, cartao, extra=("Escolher outra imagem", outra)).encher(achados)
+
+
+def avisar_systemd():
+    """Avisa o systemd. Reservar o nome com BusName não serve: o Plasma tem um serviço com o mesmo nome, e o systemd recusaria um dos dois."""
+    alvo = os.environ.pop("NOTIFY_SOCKET", "")
+    if alvo:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.connect("\0" + alvo[1:] if alvo[0] == "@" else alvo)
+            s.sendall(b"READY=1")
+    return False
+
+
+def main():
+    if not Gtk.init_check()[0]:
+        sys.exit("mesa: sem tela")
+    if not Camada.is_supported():
+        sys.exit("mesa: este compositor não aceita área de trabalho")
+    GLib.set_prgname("gurim-desktop-mesa")
+    V.ligar(CSS)
+    mesa = Mesa()  # noqa: F841
+    for s in (signal.SIGTERM, signal.SIGINT):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, s, Gtk.main_quit)
+    GLib.idle_add(avisar_systemd)
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

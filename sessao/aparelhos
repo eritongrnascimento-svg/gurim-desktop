@@ -1,0 +1,350 @@
+#!/usr/bin/python3 -I
+"""Aparelhos: brilho, descanso da tela, bloqueio e área de transferência, nos nomes do D-Bus que a Ilha e os apps já usam.
+
+No Plasma quem faz isto é o PowerDevil, o ksmserver e o Klipper. Lê os ajustes deles e nunca grava neles.
+O que a pessoa copia fica só na memória; o que um app marca como senha não entra.
+"""
+import configparser, glob, json, os, re, subprocess, sys
+from gi.repository import Gio, GLib
+
+L = "/usr/lib/gurim-desktop"
+CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+XML = """<node>
+<interface name="org.freedesktop.ScreenSaver">
+ <method name="Lock"/><method name="SimulateUserActivity"/>
+ <method name="GetActive"><arg type="b" direction="out"/></method>
+ <method name="GetActiveTime"><arg type="u" direction="out"/></method>
+ <method name="GetSessionIdleTime"><arg type="u" direction="out"/></method>
+ <method name="Inhibit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="u" direction="out"/></method>
+ <method name="UnInhibit"><arg type="u" direction="in"/></method></interface>
+<interface name="org.freedesktop.PowerManagement.Inhibit">
+ <method name="Inhibit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="u" direction="out"/></method>
+ <method name="UnInhibit"><arg type="u" direction="in"/></method>
+ <method name="HasInhibit"><arg type="b" direction="out"/></method></interface>
+<interface name="org.kde.klipper.klipper">
+ <method name="getClipboardContents"><arg type="s" direction="out"/></method>
+ <method name="setClipboardContents"><arg type="s" direction="in"/></method>
+ <method name="getClipboardHistoryMenu"><arg type="as" direction="out"/></method>
+ <method name="getClipboardHistoryItem"><arg type="i" direction="in"/><arg type="s" direction="out"/></method>
+ <method name="clearClipboardHistory"/><method name="clearClipboardContents"/><method name="showKlipperPopupMenu"/>
+ <signal name="clipboardHistoryUpdated"/></interface>
+<interface name="org.kde.ScreenBrightness">
+ <property name="DisplaysDBusNames" type="as" access="read"/>
+ <signal name="DisplayAdded"><arg type="s"/></signal><signal name="DisplayRemoved"><arg type="s"/></signal>
+ <signal name="BrightnessChanged"><arg type="s"/><arg type="i"/></signal></interface>
+<interface name="org.kde.ScreenBrightness.Display">
+ <property name="Label" type="s" access="read"/><property name="IsInternal" type="b" access="read"/>
+ <property name="Brightness" type="i" access="read"/><property name="MaxBrightness" type="i" access="read"/>
+ <method name="SetBrightness"><arg type="i" direction="in"/><arg type="u" direction="in"/></method></interface>
+</node>"""
+IFACES = {i.name: i for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces}
+NOMES = {
+    "org.freedesktop.ScreenSaver": [("/ScreenSaver", "org.freedesktop.ScreenSaver"), ("/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver")],
+    "org.freedesktop.PowerManagement": [("/org/freedesktop/PowerManagement/Inhibit", "org.freedesktop.PowerManagement.Inhibit")],
+    "org.kde.klipper": [("/klipper", "org.kde.klipper.klipper")],
+    "org.kde.ScreenBrightness": [("/org/kde/ScreenBrightness", "org.kde.ScreenBrightness")],
+}
+
+
+def ini(nome):
+    c = configparser.RawConfigParser(strict=False, delimiters=("=",))
+    c.optionxform = str
+    try:
+        with open(os.path.join(CONF, nome), encoding="utf-8", errors="replace") as f:
+            c.read_string(f.read())
+    except (OSError, configparser.Error):
+        pass
+    return c
+
+
+def rodar(comando, depois=None, entrada=None):
+    """Roda sem travar o serviço. depois(saída) só se deu certo."""
+    try:
+        p = Gio.Subprocess.new(comando, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE | (Gio.SubprocessFlags.STDIN_PIPE if entrada is not None else 0))
+    except GLib.Error as e:
+        print("não rodou:", comando[0], e.message, file=sys.stderr)
+        return
+    def fim(proc, res):
+        try:
+            _, saida, _ = proc.communicate_finish(res)
+        except GLib.Error:
+            return
+        if depois and proc.get_successful():
+            depois(bytes(saida.get_data() or b""))
+    p.communicate_async(GLib.Bytes.new(entrada) if entrada is not None else None, None, fim)
+
+
+class Descanso:
+    """Apagar a tela, bloquear e suspender depois de um tempo parado, com os tempos que a pessoa já escolheu."""
+    def __init__(self, con, sistema):
+        self.con, self.proc, self.pedidos, self.numero = con, None, {}, 0
+        self.bateria = self.segurado = False
+        self.sistema = sistema
+        if sistema:
+            for nome, caminho, iface, prop in (("org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower", "OnBattery"),
+                                               ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "BlockInhibited")):
+                px = Gio.DBusProxy.new_sync(sistema, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None, nome, caminho, iface, None)
+                px.connect("g-properties-changed", lambda p, *_a, q=prop: self.sistema_mudou(q, p.get_cached_property(q)))
+                self.sistema_mudou(prop, px.get_cached_property(prop), False)
+                setattr(self, "_" + prop, px)
+        self.vigia = Gio.File.new_for_path(os.path.join(CONF, "gurim-desktop/painel.json")).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.vigia.connect("changed", lambda *_: self.tempos() != self.em_uso and self.refazer())
+        self.refazer()
+
+    def sistema_mudou(self, prop, valor, refazer=True):
+        if valor is None:
+            return
+        antes = (self.bateria, self.segurado)
+        if prop == "OnBattery":
+            self.bateria = valor.unpack()
+        else:
+            self.segurado = "idle" in valor.unpack().split(":")
+        if refazer and antes != (self.bateria, self.segurado):
+            self.refazer()
+
+    @staticmethod
+    def tempos():
+        """Segundos até cada coisa; 0 é nunca. O que foi escolhido no painel vale por cima do que veio do Plasma."""
+        c, t = ini("powerdevilrc"), ini("kscreenlockerrc")
+        def numero(secao, chave, padrao):
+            try:
+                return int(c.get(secao, chave, fallback=padrao))
+            except ValueError:
+                return padrao
+        r = {}
+        for perfil, apaga, suspende in (("AC", 600, 900), ("Battery", 300, 600)):
+            tela, dorme = f"{perfil}][Display", f"{perfil}][SuspendAndShutdown"
+            r[perfil + ".tela"] = numero(tela, "TurnOffDisplayIdleTimeoutSec", apaga) if c.get(tela, "TurnOffDisplayWhenIdle", fallback="true") != "false" else 0
+            r[perfil + ".dorme"] = numero(dorme, "AutoSuspendIdleTimeoutSec", suspende) if numero(dorme, "AutoSuspendAction", 1) == 1 else 0
+        try:
+            r["bloquear"] = int(float(t.get("Daemon", "Timeout", fallback="5")) * 60) if t.get("Daemon", "Autolock", fallback="true") != "false" else 0
+        except ValueError:
+            r["bloquear"] = 300
+        try:
+            with open(os.path.join(CONF, "gurim-desktop/painel.json"), encoding="utf-8") as f:
+                r.update({k: v for k, v in json.load(f)["energia"].items() if k in r and type(v) is int and 0 <= v <= 86400})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        return r
+
+    def comando(self):
+        t, perfil, r = self.tempos(), "Battery" if self.bateria else "AC", []
+        if t[perfil + ".tela"] > 0:
+            r += ["timeout", str(t[perfil + ".tela"]), f"{L}/bin/umbriel msg dpms-off", "resume", f"{L}/bin/umbriel msg dpms-on"]
+        if t["bloquear"] > 0:
+            r += ["timeout", str(t["bloquear"]), f"{L}/bloquear"]
+        if t[perfil + ".dorme"] > 0 and subprocess.run(["systemd-detect-virt", "-q"], check=False).returncode != 0:
+            r += ["timeout", str(t[perfil + ".dorme"]), "systemctl suspend"]
+        return ["swayidle", *r] if r else []
+
+    def refazer(self):
+        self.em_uso = self.tempos()
+        if self.proc:
+            self.proc.terminate()
+            self.proc.wait()
+            self.proc = None
+        if self.pedidos or self.segurado:
+            return
+        comando = self.comando()
+        if comando:
+            try:
+                self.proc = subprocess.Popen(comando)
+            except OSError as e:
+                print("descanso:", e, file=sys.stderr)
+
+    def segurar(self, dono):
+        if len(self.pedidos) >= 256:
+            return 0
+        self.numero += 1
+        n = self.numero
+        vigia = Gio.bus_watch_name_on_connection(self.con, dono, Gio.BusNameWatcherFlags.NONE, None, lambda *_: self.soltar(n, dono))
+        self.pedidos[n] = (dono, vigia)
+        if len(self.pedidos) == 1:
+            self.refazer()
+        return n
+
+    def soltar(self, n, dono):
+        if self.pedidos.get(n, ("",))[0] != dono:  # ninguém solta o pedido de outro
+            return
+        Gio.bus_unwatch_name(self.pedidos.pop(n)[1])
+        if not self.pedidos:
+            self.refazer()
+
+
+class Copiados:
+    """O que foi copiado. Um app que fecha não leva embora o que a pessoa copiou dele."""
+    def __init__(self, avisar):
+        self.itens, self.avisar = [], avisar
+        self.vigiar()
+
+    def vigiar(self):
+        try:
+            self.p = Gio.Subprocess.new(["wl-paste", "--watch", "sh", "-c", 'echo "$CLIPBOARD_STATE"'], Gio.SubprocessFlags.STDOUT_PIPE)
+        except GLib.Error as e:
+            print("área de transferência:", e.message, file=sys.stderr)
+            return False
+        self.linhas = Gio.DataInputStream.new(self.p.get_stdout_pipe())
+        self.linhas.read_line_async(0, None, self.linha)
+        return False
+
+    def linha(self, fonte, res):
+        try:
+            estado, _ = fonte.read_line_finish_utf8(res)
+        except GLib.Error:
+            estado = None
+        if estado is None:
+            GLib.timeout_add_seconds(5, self.vigiar)
+            return
+        if estado == "data":
+            rodar(["wl-paste", "--list-types"], self.tipos)
+        elif estado == "nil" and self.itens:
+            self.por(self.itens[0])
+        fonte.read_line_async(0, None, self.linha)
+
+    def tipos(self, saida):
+        t = saida.decode("utf-8", "replace").split("\n")
+        if "x-kde-passwordManagerHint" not in t and any(x.startswith("text/plain") or x in ("UTF8_STRING", "STRING", "TEXT") for x in t):
+            rodar(["wl-paste", "--no-newline", "--type", "text"], self.veio)
+
+    def veio(self, dados):
+        texto = dados.decode("utf-8", "replace").replace("\0", "")
+        if not texto or len(dados) > 1 << 20 or self.itens[:1] == [texto]:
+            return
+        self.itens = [texto] + [i for i in self.itens if i != texto][:19]
+        self.avisar()
+
+    def por(self, texto):
+        rodar(["wl-copy", "--type", "text/plain;charset=utf-8"], None, texto.encode())
+
+
+class Brilho:
+    """Tela do notebook pelo login1; monitor externo pelo ddcutil, se estiver instalado e o monitor aceitar."""
+    def __init__(self, sistema, apareceu, mudou):
+        self.sistema, self.apareceu, self.mudou = sistema, apareceu, mudou
+        self.telas, self.ocupado, self.falta = {}, set(), {}
+        for p in sorted(glob.glob("/sys/class/backlight/*"))[:1]:
+            try:
+                atual, maximo = (int(open(f"{p}/{n}").read()) for n in ("brightness", "max_brightness"))
+            except (OSError, ValueError):
+                continue
+            self.telas["display0"] = {"rotulo": "Tela embutida", "interna": True, "atual": atual, "max": maximo, "nome": os.path.basename(p)}
+        if any(os.access(i, os.R_OK | os.W_OK) for i in glob.glob("/dev/i2c-*")):
+            rodar(["ddcutil", "detect", "--terse"], self.achados)
+
+    def achados(self, saida):
+        for bloco in saida.decode("utf-8", "replace").split("\n\n"):
+            m, n = re.search(r"^Display \d+", bloco), re.search(r"/dev/i2c-(\d+)", bloco)
+            if not (m and n):
+                continue
+            nome = re.search(r"Monitor:\s*[^:]*:([^:\n]*)", bloco)
+            rotulo = (nome.group(1).strip() if nome else "") or "Monitor"
+            rodar(["ddcutil", "--bus", n.group(1), "getvcp", "10", "--terse"], lambda s, b=n.group(1), r=rotulo: self.achado(s, b, r))
+
+    def achado(self, saida, barra, rotulo):
+        m = re.search(rb"VCP 10 C (\d+) (\d+)", saida)
+        if m and int(m.group(2)) > 0:
+            ident = f"display{barra}ddc"
+            self.telas[ident] = {"rotulo": rotulo, "interna": False, "atual": int(m.group(1)), "max": int(m.group(2)), "barra": barra}
+            self.apareceu(ident)
+
+    def por(self, ident, valor):
+        t = self.telas[ident]
+        t["atual"] = max(1 if t["interna"] else 0, min(valor, t["max"]))
+        self.mudou(ident, t["atual"])
+        if t["interna"]:
+            self.sistema.call("org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetBrightness",
+                              GLib.Variant("(ssu)", ("backlight", t["nome"], t["atual"])), None, Gio.DBusCallFlags.NONE, -1, None, None)
+        else:
+            self.mandar(ident)
+
+    def mandar(self, ident):
+        """O monitor é lento: enquanto um pedido anda, só o último valor espera."""
+        if ident in self.ocupado:
+            self.falta[ident] = True
+            return
+        t = self.telas[ident]
+        try:
+            p = Gio.Subprocess.new(["ddcutil", "--bus", t["barra"], "--noverify", "setvcp", "10", str(t["atual"])], Gio.SubprocessFlags.STDERR_SILENCE)
+        except GLib.Error:
+            return
+        self.ocupado.add(ident)
+        def fim(proc, res):
+            proc.wait_finish(res)
+            self.ocupado.discard(ident)
+            if self.falta.pop(ident, None):
+                self.mandar(ident)
+        p.wait_async(None, fim)
+
+
+class Aparelhos:
+    def __init__(self):
+        self.con = Gio.bus_get_sync(Gio.BusType.SESSION)
+        try:
+            sistema = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        except GLib.Error:
+            sistema = None
+        for nome, objetos in NOMES.items():
+            for caminho, iface in objetos:
+                self.con.register_object(caminho, IFACES[iface], self.chamada, self.ler, None)
+        self.descanso = Descanso(self.con, sistema)
+        self.copiados = Copiados(lambda: self.con.emit_signal(None, "/klipper", "org.kde.klipper.klipper", "clipboardHistoryUpdated", None))
+        self.brilho = Brilho(sistema, self.tela_nova, lambda i, v: self.con.emit_signal(
+            None, "/org/kde/ScreenBrightness", "org.kde.ScreenBrightness", "BrightnessChanged", GLib.Variant("(si)", (i, v))))
+        for i in self.brilho.telas:
+            self.tela_nova(i)
+        for nome in NOMES:
+            Gio.bus_own_name_on_connection(self.con, nome, Gio.BusNameOwnerFlags.DO_NOT_QUEUE, None, lambda _c, n: print("sem o nome", n, file=sys.stderr))
+
+    def tela_nova(self, ident):
+        self.con.register_object("/org/kde/ScreenBrightness/" + ident, IFACES["org.kde.ScreenBrightness.Display"], self.chamada, self.ler, None)
+        self.con.emit_signal(None, "/org/kde/ScreenBrightness", "org.kde.ScreenBrightness", "DisplayAdded", GLib.Variant("(s)", (ident,)))
+
+    def chamada(self, _con, dono, caminho, _iface, metodo, args, resposta):
+        a, V, c = args.unpack(), GLib.Variant, self.copiados
+        saida = None
+        if metodo == "Lock":
+            subprocess.Popen([L + "/bloquear"], start_new_session=True)
+        elif metodo == "GetActive":
+            saida = V("(b)", (subprocess.run(["pgrep", "-xu", str(os.getuid()), "swaylock"], stdout=subprocess.DEVNULL, check=False).returncode == 0,))
+        elif metodo in ("GetActiveTime", "GetSessionIdleTime"):
+            saida = V("(u)", (0,))
+        elif metodo == "SimulateUserActivity":
+            self.descanso.refazer()  # recomeça a contagem
+        elif metodo == "Inhibit":
+            saida = V("(u)", (self.descanso.segurar(dono),))
+        elif metodo == "UnInhibit":
+            self.descanso.soltar(a[0], dono)
+        elif metodo == "HasInhibit":
+            saida = V("(b)", (bool(self.descanso.pedidos),))
+        elif metodo == "getClipboardContents":
+            saida = V("(s)", (c.itens[0] if c.itens else "",))
+        elif metodo == "getClipboardHistoryMenu":
+            saida = V("(as)", (c.itens,))
+        elif metodo == "getClipboardHistoryItem":
+            saida = V("(s)", (c.itens[a[0]] if 0 <= a[0] < len(c.itens) else "",))
+        elif metodo == "setClipboardContents":
+            c.por(a[0])
+        elif metodo in ("clearClipboardHistory", "clearClipboardContents"):
+            c.itens = [] if metodo == "clearClipboardHistory" else c.itens[1:]
+            rodar(["wl-copy", "--clear"])
+            c.avisar()
+        elif metodo == "showKlipperPopupMenu":
+            subprocess.Popen([L + "/copiados"], start_new_session=True)
+        elif metodo == "SetBrightness":
+            self.brilho.por(caminho.rsplit("/", 1)[1], a[0])
+        resposta.return_value(saida)
+
+    def ler(self, _con, _dono, caminho, _iface, prop):
+        if prop == "DisplaysDBusNames":
+            return GLib.Variant("as", list(self.brilho.telas))
+        t = self.brilho.telas[caminho.rsplit("/", 1)[1]]
+        return {"Label": GLib.Variant("s", t["rotulo"]), "IsInternal": GLib.Variant("b", t["interna"]),
+                "Brightness": GLib.Variant("i", t["atual"]), "MaxBrightness": GLib.Variant("i", t["max"])}[prop]
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--tempos"]:
+        print(json.dumps(Descanso.tempos()))
+        sys.exit()
+    a = Aparelhos()
+    GLib.MainLoop().run()

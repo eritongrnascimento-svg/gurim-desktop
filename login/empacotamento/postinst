@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# Uma versão nova da tela em uso também passa pela prova.
+if [ "$1" = configure ] && [ -n "$2" ] && [ -e /etc/sddm.conf.d/zz-gurim-login.conf ]; then mkdir -p /var/lib/gurim-login; echo 0 > /var/lib/gurim-login/prova; fi
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload
+  systemctl enable --now gurim-login.socket
+  systemctl enable gurim-login-prova.service gurim-login-confirma.service
+fi

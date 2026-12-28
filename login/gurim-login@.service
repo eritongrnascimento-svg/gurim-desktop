@@ -1,0 +1,25 @@
+[Unit]
+Description=Tema da tela de entrada do Gurim
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/lib/gurim-login/gurim-login-servico
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+RuntimeMaxSec=20
+StateDirectory=gurim-login
+StateDirectoryMode=0755
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service

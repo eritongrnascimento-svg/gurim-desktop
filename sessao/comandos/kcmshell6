@@ -1,0 +1,3 @@
+#!/bin/sh
+# Nesta sessão quem abre as Configurações é o painel do Gurim, mesmo quando um app pede as do Plasma.
+exec /usr/lib/gurim-desktop/configuracoes "$@"

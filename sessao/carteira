@@ -1,0 +1,10 @@
+#!/bin/sh
+# Entrega a senha do login à carteira do KDE, como o Plasma faz, e só libera os apps depois que ela responde.
+# Sem a senha (entrada por PIN) não há o que entregar: a própria carteira pergunta quando um app precisar.
+[ -n "$PAM_KWALLET5_LOGIN" ] && [ -S "$PAM_KWALLET5_LOGIN" ] || exit 0
+/usr/share/libpam-kwallet-common/pam_kwallet_init
+n=0
+until busctl --user status org.kde.kwalletd6 >/dev/null 2>&1; do
+  n=$((n + 1)); [ $n -lt 80 ] || { echo "gurim-desktop: a carteira não respondeu em 8 s" >&2; exit 0; }
+  sleep 0.1
+done

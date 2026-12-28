@@ -1,0 +1,32 @@
+#!/usr/bin/python3
+"""O app Layout nesta sessão: o mesmo programa, sem as partes que ligam ou reiniciam o Plasma. A escolha feita aqui muda a Ilha e a dock."""
+import os, runpy, sys
+sys.path.insert(0, "/usr/lib/gurim")
+APP = "/usr/bin/gurim-layout"
+if not os.path.exists(APP):
+    sys.exit("O app Layout não está instalado.")
+if sys.argv[1:2] in (["--primeiro-login"], ["--vigiar"], ["--consertar-gpu"], ["--consertar-monitores"], ["--depois-do-plasma"], ["--visual"]):  # tarefas automáticas do Plasma
+    sys.exit(0)
+try:
+    import gurim_layout as gl
+    gl.LAYOUTS.pop("plank", None)             # o Plank é só do Plasma no X11
+    gl.ilha_instalada = lambda: False         # some a escolha entre a Ilha e os painéis do Plasma
+    gl.visual_atual, gl.com_ilha = (lambda: "shell"), (lambda: True)
+    gl.monitores = lambda: []                 # a tela principal fica em Configurações, página Telas
+    gl._tirar_paineis_do_plasma = gl._subir_plasmashell = lambda *a, **k: None
+    gl._reiniciar_plasmashell = lambda antes, *a, **k: antes()
+    gl._esperar_plasmashell = lambda *a, **k: True
+    gl.definir_visual = gl.aplicar_com_visual = lambda *a, **k: (False, "No Gurim Desktop o visual é sempre o da Gurim Shell.")
+except Exception as e:
+    sys.exit(f"O app Layout mudou e ainda não abre nesta sessão: {e}")
+try:  # os botões de baixo cabem inteiros
+    import gi
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+    _tamanho = Gtk.Window.set_default_size
+    Gtk.Window.set_default_size = lambda j, l, a: _tamanho(j, l, 750 if (l, a) == (1080, 700) else a)
+except Exception:
+    pass
+sys.argv[0] = APP
+runpy.run_path(APP, run_name="__main__")

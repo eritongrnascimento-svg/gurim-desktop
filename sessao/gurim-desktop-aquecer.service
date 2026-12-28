@@ -1,0 +1,12 @@
+[Unit]
+Description=Deixa os apps do Gurim prontos para abrir rápido
+PartOf=umbriel-session.target
+After=umbriel.service ilha.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/sleep 5
+ExecStart=/usr/lib/gurim-desktop/aquecer
+Nice=15
+IOSchedulingClass=idle
+Slice=background.slice

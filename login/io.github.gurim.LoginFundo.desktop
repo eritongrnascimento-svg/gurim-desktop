@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Fundo da tela de login
+Comment=Troca a imagem da tela de login do Gurim
+Exec=/usr/lib/gurim-login/gurim-login-fundo
+Icon=preferences-desktop-wallpaper
+Categories=Settings;

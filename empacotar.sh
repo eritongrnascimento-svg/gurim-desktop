@@ -17,13 +17,17 @@ baixar() { # pasta url tag commit
 mkdir -p trabalho dist
 baixar umbriel "$UMBRIEL_URL" "$UMBRIEL_TAG" "$UMBRIEL_COMMIT"
 baixar wlroots "$WLROOTS_URL" "$WLROOTS_TAG" "$WLROOTS_COMMIT"
-rm -rf trabalho/{wl,b-wl,b-um,um}
+# As mudanças do Gurim no compositor, sempre a partir do código original limpo.
+# Só o arquivo que mudou é recompilado. Para publicar, sempre com LIMPO=1: começa do zero.
+[ -z "${LIMPO:-}" ] || rm -rf trabalho/{wl,b-wl,b-um,f-umbriel,f-wlroots}
+rm -rf trabalho/um
+for f in umbriel wlroots; do python3 fonte.py "trabalho/$f" "$f/gurim.patch" "trabalho/f-$f"; done
 export CFLAGS="-ffile-prefix-map=$raiz/trabalho=/fonte" CXXFLAGS="-ffile-prefix-map=$raiz/trabalho=/fonte"
-meson setup trabalho/b-wl trabalho/wlroots --prefix="$raiz/trabalho/wl" --libdir=lib --buildtype=release -Dexamples=false -Dwerror=false
+[ -d trabalho/b-wl ] || meson setup trabalho/b-wl trabalho/f-wlroots --prefix="$raiz/trabalho/wl" --libdir=lib --buildtype=release -Dexamples=false -Dwerror=false
 ninja -C trabalho/b-wl install
 export PKG_CONFIG_PATH=$raiz/trabalho/wl/lib/pkgconfig
 # Tudo do compositor fica em /usr/lib/gurim-desktop, sem se misturar com outro wlroots ou Umbriel do sistema.
-meson setup trabalho/b-um trabalho/umbriel --prefix=/usr/lib/gurim-desktop --libdir=lib --buildtype=release -Dtests=disabled -Dinit=systemd \
+[ -d trabalho/b-um ] || meson setup trabalho/b-um trabalho/f-umbriel --prefix=/usr/lib/gurim-desktop --libdir=lib --buildtype=release -Dtests=disabled -Dinit=systemd \
   -Dcpp_link_args=-Wl,-rpath,/usr/lib/gurim-desktop/lib
 DESTDIR=$raiz/trabalho/um ninja -C trabalho/b-um install
 p=$(mktemp -d "dist/.$nome.XXXXXX"); trap 'rm -rf -- "$p"' EXIT
@@ -32,21 +36,43 @@ install -Dm755 -s "$o/bin/umbriel" "$b/bin/umbriel"
 install -Dm755 "$o/bin/start-umbriel" "$b/bin/start-umbriel"
 install -Dm644 -s trabalho/wl/lib/libwlroots-0.20.so "$b/lib/libwlroots-0.20.so"
 cp -r "$o/share" "$b/share"; rm -rf "$b/share/wayland-sessions"
-install -m755 sessao/sessao sessao/preparar sessao/escolher-arquivos sessao/bandeja sessao/bloquear "$b/"
+install -m755 sessao/sessao sessao/preparar sessao/escolher-arquivos sessao/bandeja sessao/bloquear sessao/carteira sessao/ponte sessao/aparelhos sessao/sair sessao/copiados sessao/mesa sessao/sem-plasma sessao/aquecer sessao/avisos sessao/pedir-senha sessao/aplicativos "$b/"
+install -m644 sessao/visual.py sessao/bloqueio.py "$b/"
+# A tela de bloqueio tem programa próprio: só um arquivo do administrador pode ser autorizado a trancar a tela.
+gcc -O2 -Wall -fPIE -pie -Wl,-z,relro,-z,now -s -o "$b/tela-bloqueio" sessao/tela-bloqueio.c -Wl,--no-as-needed -l:libgtk4-layer-shell.so.0 -l:libpython3.14.so.1.0
+chmod 755 "$b/tela-bloqueio"
+bash tema/instalar.sh "$p/usr/share/$nome/ocultar"
+install -Dm755 -t "$b/comandos" sessao/comandos/*
+# O painel e a busca dele só existem nesta sessão: ficam na pasta que só ela lê.
+install -m755 painel/configuracoes "$b/"
+python3 painel/gerar-ajustes.py; install -Dm644 painel/ajustes.json "$p/usr/share/$nome/ajustes.json"
+install -Dm644 painel/krunnerrc "$p/usr/share/$nome/ajustes/krunnerrc"
+install -Dm644 painel/systemsettings.desktop "$p/usr/share/$nome/ocultar/applications/systemsettings.desktop"
+install -Dm644 painel/gurim-ajustes.desktop "$p/usr/share/$nome/ocultar/krunner/dbusplugins/gurim-ajustes.desktop"
+# Liga a oferta dos apps do Gurim na primeira entrada. Sem este arquivo ela nunca abre.
+printf 'Com este arquivo, a primeira entrada oferece os apps do Gurim que faltam.\n' | install -Dm644 /dev/stdin "$p/usr/share/$nome/oferecer-apps"
+# Quem pode ver janelas, fotografar a tela e ler o que foi copiado. Só o administrador muda.
+install -Dm644 sessao/autorizados "$p/usr/share/$nome/autorizados"
 install -Dm644 -t "$p/usr/share/applications" sessao/io.github.gurim.Desktop.Arquivos.desktop
 install -Dm644 sessao/umbriel.toml "$p/usr/share/$nome/umbriel.toml"
 install -Dm644 sessao/gurim-desktop.desktop "$p/usr/share/wayland-sessions/gurim-desktop.desktop"
-install -Dm644 sessao/umbriel-portals.conf "$p/usr/share/xdg-desktop-portal/umbriel-portals.conf"
+install -Dm644 sessao/gurim-portals.conf "$p/usr/share/xdg-desktop-portal/gurim-portals.conf"
 u="$p/usr/lib/systemd/user"
-install -Dm644 -t "$u" sessao/umbriel.service sessao/gurim-desktop-{fundo,arquivos,senha,bandeja,bloqueio}.service
+install -Dm644 -t "$u" sessao/umbriel.service sessao/gurim-desktop-{fundo,mesa,arquivos,aquecer,senha,senha-reserva,aplicativos,bandeja,bloqueio,carteira,ponte,aparelhos}.service
 # Peças que a sessão liga e religa sozinha: papel de parede, ícones da bandeja e pedidos de senha.
 install -d "$u/umbriel-session.target.wants"
-for s in fundo arquivos senha bandeja bloqueio; do ln -s "../gurim-desktop-$s.service" "$u/umbriel-session.target.wants/gurim-desktop-$s.service"; done
+# A senha-reserva só entra se a do Gurim falhar.
+for s in mesa arquivos aquecer aplicativos senha bandeja bloqueio carteira ponte aparelhos; do ln -s "../gurim-desktop-$s.service" "$u/umbriel-session.target.wants/gurim-desktop-$s.service"; done
+# Itens automáticos que mexem no Plasma: ficam parados nesta sessão.
+for s in gurim-layout gurim-layout-vigia gurim-dock gurim-desempenho gurim-captura-atalhos org.kde.plasma-fallback-session-restore; do
+  install -Dm644 sessao/so-no-plasma.conf "$u/app-$(systemd-escape "$s")@autostart.service.d/gurim-desktop.conf"
+done
 # Itens que só servem ao Plasma: somem dos menus nesta sessão, sem desinstalar nem mudar o Plasma.
-for s in kdesystemsettings systemsettings gurim-layout org.kde.kinfocenter org.kde.kmenuedit; do
+# O fundo do login fica no painel; o gammastep é a peça da luz noturna, não um app.
+for s in foot footclient foot-server gammastep gammastep-indicator io.github.gurim.LoginFundo kdesystemsettings org.kde.kwalletmanager org.kde.bluedevilwizard org.kde.bluedevilsendfile org.kde.kinfocenter org.kde.kmenuedit; do
   printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\n' "$s" | install -Dm644 /dev/stdin "$p/usr/share/$nome/ocultar/applications/$s.desktop"
 done
-install -Dm644 -t "$u" trabalho/umbriel/data/umbriel-session.target trabalho/umbriel/data/umbriel-shutdown.target
+install -Dm644 -t "$u" trabalho/f-umbriel/data/umbriel-session.target trabalho/f-umbriel/data/umbriel-shutdown.target
 install -Dm644 sessao/ilha-depois-do-umbriel.conf "$u/ilha.service.d/gurim-desktop.conf"
 d="$p/usr/share/doc/$nome"
 install -Dm644 empacotamento/copyright "$d/copyright"
@@ -59,7 +85,7 @@ rm -r "$t"
 mkdir -p "$p/DEBIAN"
 tam=$(find "$p/usr" -type f -printf '%s\n' | awk '{s+=int(($1+1023)/1024)} END{print s}')
 sed "s/@SHLIBS@/$libs/; /^Architecture:/a Installed-Size: $tam" empacotamento/control > "$p/DEBIAN/control"
-(cd "$p" && find usr -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum) > "$p/DEBIAN/md5sums"
+(cd "$p" && find usr -type f ! -path '*\\*' -print0 | LC_ALL=C sort -z | xargs -0 md5sum) > "$p/DEBIAN/md5sums"
 chmod 644 "$p/DEBIAN/"*; chmod -R u=rwX,go=rX "$p"
 find "$p" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 dpkg-deb --root-owner-group -Zxz --build "$p" "dist/${nome}_${versao}_amd64.deb" >/dev/null

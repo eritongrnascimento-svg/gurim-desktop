@@ -1,0 +1,29 @@
+#!/usr/bin/python3 -I
+"""Conta à tela de entrada se o tema da pessoa é claro ou escuro. Roda como a própria pessoa e envia só essa palavra."""
+import configparser, os, socket, sys
+
+CORES = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kdeglobals")
+
+
+def tema():
+    c = configparser.RawConfigParser(strict=False, delimiters=("=",))
+    try:
+        with open(CORES, encoding="utf-8", errors="replace") as f:
+            c.read_string(f.read())
+        r, g, b = (int(v) for v in c.get("Colors:Window", "BackgroundNormal").split(",")[:3])
+    except (OSError, ValueError, configparser.Error):
+        return None
+    return "escuro" if 0.299 * r + 0.587 * g + 0.114 * b < 128 else "claro"
+
+
+if __name__ == "__main__":
+    t = tema()
+    if t:
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(5)
+                s.connect("/run/gurim-login.sock")
+                s.sendall(t.encode() + b"\n")
+                s.recv(8)
+        except OSError as e:
+            sys.exit(f"gurim-login: {e}")

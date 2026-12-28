@@ -1,0 +1,995 @@
+#!/usr/bin/python3 -I
+"""Ponte: responde à Ilha no lugar do KWin e do Plasma, para o mesmo pacote funcionar nas duas sessões.
+
+De um lado, o compositor (soquete dele, uma linha JSON por pedido). Do outro, os nomes do KDE que a Ilha usa no D-Bus.
+Só repassa: não lê o conteúdo das janelas nem grava nos ajustes do Plasma.
+"""
+import configparser, json, os, re, shutil, signal, socket, subprocess, sys, threading, unicodedata
+from gi.repository import Gio, GLib
+
+SOQUETE = os.environ.get("UMBRIEL_SOCKET", "")
+CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+CAPTURA, DONO_DA_CAPTURA = "/usr/lib/gurim-captura/bin/gurim-captura-kwin", 0
+MODO = os.path.join(CONF, "gurim-desktop/modo")
+ILHA = ("io.github.ilha", "/Janelas", "io.github.ilha.Janelas")
+# O mosaico da Ilha e o modo do compositor que faz o mesmo.
+LAYOUTS = {"BSP": "dwindle", "Grid": "dwindle", "Columns": "scrolling", "Rows": "scrolling", "VerticalStack": "master",
+           "HorizontalStack": "master", "UltrawideVerticalStack": "master", "RightMainVerticalStack": "master"}
+NOMES = {"dwindle": "BSP", "scrolling": "Columns", "master": "VerticalStack"}
+XML = """<node>
+<interface name="org.kde.kwin.Scripting">
+ <method name="loadScript"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="i" direction="out"/></method>
+ <method name="unloadScript"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+ <method name="isScriptLoaded"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+ <method name="start"/></interface>
+<interface name="org.kde.kwin.Effects">
+ <property name="activeEffects" type="as" access="read"/><property name="loadedEffects" type="as" access="read"/>
+ <method name="isEffectLoaded"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+ <method name="isEffectSupported"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+ <method name="loadEffect"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+ <method name="unloadEffect"><arg type="s" direction="in"/></method>
+ <method name="reconfigureEffect"><arg type="s" direction="in"/></method></interface>
+<interface name="org.kde.KWin.VirtualDesktopManager">
+ <property name="count" type="u" access="read"/><property name="rows" type="u" access="read"/>
+ <property name="current" type="s" access="readwrite"/><property name="desktops" type="a(uss)" access="read"/>
+ <method name="createDesktop"><arg type="u" direction="in"/><arg type="s" direction="in"/></method>
+ <method name="removeDesktop"><arg type="s" direction="in"/></method>
+ <method name="setDesktopName"><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
+ <signal name="currentChanged"><arg type="s"/></signal><signal name="countChanged"><arg type="u"/></signal>
+ <signal name="desktopDataChanged"><arg type="s"/><arg type="(uss)"/></signal></interface>
+<interface name="org.kde.KWin">
+ <method name="reconfigure"/><method name="killWindow"/><method name="showDesktop"><arg type="b" direction="in"/></method>
+ <method name="currentDesktop"><arg type="i" direction="out"/></method>
+ <method name="setCurrentDesktop"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
+ <method name="queryWindowInfo"><arg type="a{sv}" direction="out"/></method>
+ <method name="nextDesktop"/><method name="previousDesktop"/></interface>
+<interface name="org.kde.kglobalaccel.Component">
+ <property name="friendlyName" type="s" access="read"/><property name="uniqueName" type="s" access="read"/>
+ <method name="invokeShortcut"><arg type="s" direction="in"/></method>
+ <method name="isActive"><arg type="b" direction="out"/></method>
+ <method name="shortcutNames"><arg type="as" direction="out"/></method>
+ <method name="allShortcutInfos"><arg type="a(ssssssaiai)" direction="out"/></method>
+ <signal name="globalShortcutPressed"><arg type="s"/><arg type="s"/><arg type="x"/></signal>
+ <signal name="globalShortcutReleased"><arg type="s"/><arg type="s"/><arg type="x"/></signal></interface>
+<interface name="org.kde.KGlobalAccel">
+ <method name="allComponents"><arg type="ao" direction="out"/></method>
+ <method name="allMainComponents"><arg type="aas" direction="out"/></method>
+ <method name="allActionsForComponent"><arg type="as" direction="in"/><arg type="aas" direction="out"/></method>
+ <method name="getComponent"><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
+ <method name="doRegister"><arg type="as" direction="in"/></method>
+ <method name="setInactive"><arg type="as" direction="in"/></method>
+ <method name="unregister"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+ <method name="blockGlobalShortcuts"><arg type="b" direction="in"/></method>
+ <method name="shortcutKeys"><arg type="as" direction="in"/><arg type="a(ai)" direction="out"/></method>
+ <method name="defaultShortcutKeys"><arg type="as" direction="in"/><arg type="a(ai)" direction="out"/></method>
+ <method name="setShortcutKeys"><arg type="as" direction="in"/><arg type="a(ai)" direction="in"/><arg type="u" direction="in"/><arg type="a(ai)" direction="out"/></method>
+ <method name="setForeignShortcutKeys"><arg type="as" direction="in"/><arg type="a(ai)" direction="in"/></method>
+ <method name="globalShortcutsByKey"><arg type="(ai)" direction="in"/><arg type="(i)" direction="in"/><arg type="a(ssssssaiai)" direction="out"/></method>
+ <method name="globalShortcutAvailable"><arg type="(ai)" direction="in"/><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+</interface>
+<interface name="org.kde.KWin.NightLight">
+ <property name="available" type="b" access="read"/><property name="enabled" type="b" access="read"/><property name="running" type="b" access="read"/>
+ <property name="inhibited" type="b" access="read"/><property name="currentTemperature" type="u" access="read"/>
+ <property name="targetTemperature" type="u" access="read"/><property name="daylight" type="b" access="read"/>
+ <method name="inhibit"><arg type="u" direction="out"/></method><method name="uninhibit"><arg type="u" direction="in"/></method></interface>
+<interface name="org.kde.KWin.ScreenShot2">
+ <property name="Version" type="u" access="read"/>
+ <method name="CaptureWorkspace"><arg type="a{sv}" direction="in"/><arg type="h" direction="in"/><arg type="a{sv}" direction="out"/></method>
+ <method name="CaptureActiveScreen"><arg type="a{sv}" direction="in"/><arg type="h" direction="in"/><arg type="a{sv}" direction="out"/></method>
+ <method name="CaptureActiveWindow"><arg type="a{sv}" direction="in"/><arg type="h" direction="in"/><arg type="a{sv}" direction="out"/></method>
+ <method name="CaptureInteractive"><arg type="u" direction="in"/><arg type="a{sv}" direction="in"/><arg type="h" direction="in"/><arg type="a{sv}" direction="out"/></method>
+ <method name="CaptureScreen"><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/><arg type="h" direction="in"/><arg type="a{sv}" direction="out"/></method>
+ <method name="CaptureWindow"><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/><arg type="h" direction="in"/><arg type="a{sv}" direction="out"/></method>
+ <method name="CaptureArea"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="a{sv}" direction="in"/><arg type="h" direction="in"/><arg type="a{sv}" direction="out"/></method></interface>
+<interface name="org.kde.KeyboardLayouts">
+ <method name="getLayout"><arg type="u" direction="out"/></method>
+ <method name="getLayoutsList"><arg type="a(sss)" direction="out"/></method>
+ <method name="setLayout"><arg type="u" direction="in"/><arg type="b" direction="out"/></method>
+ <method name="switchToNextLayout"/><method name="switchToPreviousLayout"/>
+ <signal name="layoutChanged"><arg type="u"/></signal><signal name="layoutListChanged"/></interface>
+<interface name="org.kde.krunner1">
+ <method name="Match"><arg type="s" direction="in"/><arg type="a(sssida{sv})" direction="out"/></method>
+ <method name="Actions"><arg type="a(sss)" direction="out"/></method><method name="Run"><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
+ <method name="Config"><arg type="a{sv}" direction="out"/></method><method name="Teardown"/><method name="SetActivationToken"><arg type="s" direction="in"/></method></interface>
+<interface name="org.kde.Shutdown"><method name="logout"/><method name="logoutAndReboot"/><method name="logoutAndShutdown"/></interface>
+<interface name="org.kde.LogoutPrompt"><method name="promptLogout"/><method name="promptReboot"/><method name="promptShutDown"/><method name="promptAll"/></interface>
+</node>"""
+IFACES = {i.name: i for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces}
+OBJETOS = {  # nome no barramento -> [(caminho, interface)]
+    "org.kde.KWin": [("/Scripting", "org.kde.kwin.Scripting"), ("/Effects", "org.kde.kwin.Effects"), ("/KWin", "org.kde.KWin"),
+                     ("/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager"), ("/org/kde/KWin/NightLight", "org.kde.KWin.NightLight"),
+                     ("/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2")],
+    "org.kde.kglobalaccel": [("/kglobalaccel", "org.kde.KGlobalAccel"), ("/component/kwin", "org.kde.kglobalaccel.Component")],
+    "org.kde.keyboard": [("/Layouts", "org.kde.KeyboardLayouts")],
+    "org.kde.Shutdown": [("/Shutdown", "org.kde.Shutdown")],
+    "org.kde.LogoutPrompt": [("/LogoutPrompt", "org.kde.LogoutPrompt")],
+    "io.github.gurim.Ajustes": [("/busca", "org.kde.krunner1")],
+}
+
+
+def compositor(pedido):
+    """Um pedido ao compositor. Devolve a resposta, ou None se ele não respondeu ou recusou."""
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(2)
+            s.connect(SOQUETE)
+            s.sendall(json.dumps(pedido).encode() + b"\n")
+            dados = b""
+            while not dados.endswith(b"\n"):
+                pedaco = s.recv(65536)
+                if not pedaco:
+                    break
+                dados += pedaco
+        r = json.loads(dados)
+    except (OSError, ValueError) as e:
+        print("compositor:", e, file=sys.stderr)
+        return None
+    if "err" in r:
+        print("compositor recusou", pedido, r["err"], file=sys.stderr)
+        return None
+    ok = r.get("ok")
+    return True if ok is None else ok
+
+
+def destaque():
+    """A cor de destaque dos apps do Gurim: a do Gurim ou a que a pessoa escolheu para o sistema."""
+    def ler(nome):
+        try:
+            with open(os.path.join(CONF, nome), encoding="utf-8", errors="replace") as f:
+                return f.read()
+        except OSError:
+            return ""
+    try:
+        do_sistema = json.loads(ler("gurim/apps.json") or "{}").get("destaque") == "sistema"
+    except (ValueError, AttributeError):
+        do_sistema = False
+    cor = re.search(r"^AccentColor=(\d{1,3}),(\d{1,3}),(\d{1,3})", ler("kdeglobals"), re.M) if do_sistema else None
+    if cor and all(int(c) < 256 for c in cor.groups()):
+        return "#%02X%02X%02X" % tuple(int(c) for c in cor.groups())
+    return "#1F3F8F" if ler("gurim/tema").strip() == "claro" else "#F6B800"
+
+
+def avisar_systemd():
+    """Avisa o systemd. Reservar o nome com BusName não serve: o Plasma tem um serviço com o mesmo nome, e o systemd recusaria um dos dois."""
+    alvo = os.environ.pop("NOTIFY_SOCKET", "")
+    if alvo:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.connect("\0" + alvo[1:] if alvo[0] == "@" else alvo)
+            s.sendall(b"READY=1")
+    return False
+
+
+def painel(parte):
+    """Uma parte do que foi escolhido nas Configurações do Gurim. Arquivo ruim: como se nada tivesse sido escolhido."""
+    try:
+        with open(os.path.join(CONF, "gurim-desktop/painel.json"), encoding="utf-8") as f:
+            v = json.load(f)[parte]
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def gravar(caminho, d):
+    """Inteiro e de uma vez: uma queda no meio não estraga o que havia."""
+    try:
+        os.makedirs(os.path.dirname(caminho), exist_ok=True)
+        with open(caminho + ".novo", "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+        os.replace(caminho + ".novo", caminho)
+    except OSError as e:
+        print("ponte:", e, file=sys.stderr)
+
+
+def toml(v):
+    if isinstance(v, dict):
+        return "{ " + ", ".join(f"{json.dumps(str(k))} = {toml(x)}" for k, x in v.items()) + " }"
+    if isinstance(v, list):
+        return "[" + ", ".join(toml(x) for x in v) + "]"
+    return json.dumps(v, ensure_ascii=False)
+
+
+# Só estas famílias de ajustes: o painel não troca caminhos, efeitos nem regras do compositor.
+ACEITA = re.compile(r'(output\."[\w .:-]+"|input|animation|layout|appearance|keybinds)\.[\w."+-]+')
+LADO = "appearance.title_bar.button_position"
+PAINEL, GUARDADO = os.path.join(CONF, "gurim-desktop/painel.json"), os.path.join(CONF, "gurim-desktop/ponte.json")
+ESPERA = 60  # segundos até perguntar de novo de um programa que continua parado
+AQUI = os.path.dirname(os.path.realpath(__file__))
+try:
+    with open(os.environ.get("GURIM_DESKTOP_DADOS", "/usr/share/gurim-desktop") + "/ajustes.json", encoding="utf-8") as _f:
+        AJUSTES = json.load(_f)
+except (OSError, ValueError):
+    AJUSTES = []
+
+
+def simples(t):
+    return "".join(c for c in unicodedata.normalize("NFD", t.casefold().replace("-", "")) if not unicodedata.combining(c))
+
+
+def procurar(paginas, texto):
+    """[(nota, página, ajuste)], do melhor para o pior: a mesma conta da busca do painel."""
+    pal, r = simples(texto).split(), []
+    for p in paginas:
+        for a, i in [("", None), *p["itens"].items()]:
+            titulo = simples(i["titulo"] if i else p["nome"])
+            resto = simples(" ".join((i["sub"], i["palavras"], p["nome"])) if i else p["sub"]).split()
+            if pal and all(x in titulo or any(q.startswith(x) for q in resto) for x in pal):
+                r.append((sum(3 if titulo.startswith(x) else 2 if x in titulo else 1 for x in pal) + (0 if i else .5), p, a))
+    return sorted(r, key=lambda x: -x[0])
+
+
+def acao(nome, **campos):
+    return compositor({"cmd": "action", "action": nome, **campos})
+
+
+class LuzNoturna:
+    """A cor da tela à noite, com a temperatura escolhida nos ajustes. Quem muda a cor é o gammastep."""
+    def __init__(self, avisar):
+        self.avisar, self.proc, self.pausas, self.numero = avisar, None, set(), 0
+        c = configparser.RawConfigParser(strict=False, delimiters=("=",))
+        c.optionxform = str
+        try:
+            with open(os.path.join(CONF, "kwinrc"), encoding="utf-8", errors="replace") as f:
+                c.read_string(f.read())
+        except (OSError, configparser.Error):
+            pass
+        n = c["NightColor"] if c.has_section("NightColor") else {}
+        def graus(chave, padrao):
+            return max(1000, min(int(n.get(chave, "")), 6500)) if n.get(chave, "").isdigit() else padrao
+        self.ligada, self.noite, self.dia = n.get("Active", "false").lower() == "true", graus("NightTemperature", 4500), graus("DayTemperature", 6500)
+        self.sempre = n.get("Mode", "") == "Constant"
+        self.lugar = next(((n.get("Latitude" + s), n.get("Longitude" + s)) for s in ("Fixed", "Auto")
+                           if all(re.fullmatch(r"-?\d{1,3}(\.\d+)?", n.get(k + s, "")) for k in ("Latitude", "Longitude"))), None)
+        self.ha = shutil.which("gammastep") is not None
+        self.refazer()
+
+    def ajustar(self, d):
+        """O que foi escolhido no painel vale por cima do que veio do Plasma."""
+        antes = (self.ligada, self.noite)
+        if isinstance(d.get("ligada"), bool):
+            self.ligada = d["ligada"]
+        if isinstance(d.get("noite"), int):
+            self.noite = max(1000, min(d["noite"], 6500))
+        if antes != (self.ligada, self.noite):
+            self.refazer()
+
+    def refazer(self):
+        if self.proc:
+            self.proc.terminate()
+            self.proc.wait()
+            self.proc = None
+        if self.ha and self.ligada and not self.pausas:
+            if self.sempre:
+                como = ["-P", "-O", str(self.noite)]
+            elif self.lugar:
+                como = ["-P", "-l", ":".join(self.lugar), "-t", f"{self.dia}:{self.noite}"]
+            else:  # sem lugar conhecido: das 18h às 6h, como o Plasma faz
+                como = ["-P", "-c", self.horario(), "-t", f"{self.dia}:{self.noite}"]
+            self.proc = subprocess.Popen(["gammastep", "-m", "wayland", *como], stdout=subprocess.DEVNULL)
+        self.avisar({k: self.ler(k) for k in ("running", "inhibited", "currentTemperature", "targetTemperature")})
+
+    @staticmethod
+    def horario():
+        p = os.path.join(os.environ["XDG_RUNTIME_DIR"], "gurim-desktop/luz-noturna.conf")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("[general]\ndawn-time=5:30-6:00\ndusk-time=18:00-18:30\n")
+        return p
+
+    def pausar(self):
+        self.numero += 1
+        self.pausas.add(self.numero)
+        self.refazer()
+        return self.numero
+
+    def voltar(self, n):
+        self.pausas.discard(n)
+        self.refazer()
+
+    def ler(self, prop):
+        t = self.noite if self.proc else 6500
+        return {"available": GLib.Variant("b", self.ha), "enabled": GLib.Variant("b", self.ligada), "running": GLib.Variant("b", self.proc is not None),
+                "inhibited": GLib.Variant("b", bool(self.pausas)), "daylight": GLib.Variant("b", False),
+                "currentTemperature": GLib.Variant("u", t), "targetTemperature": GLib.Variant("u", t)}[prop]
+
+
+class Ponte:
+    def __init__(self):
+        self.con = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.laco = GLib.MainLoop()
+        self.janelas, self.telas, self.areas, self.teclado = [], [], [], {}
+        self.ultimo = self.ultimas_areas = None
+        self.vez = 0           # cada recarga do "script" invalida as perguntas anteriores
+        self.agendado = False
+        self.saindo = None
+        self.visual_em_uso = None
+        self.vigias = []
+        self.postos = {}
+        self.guardado = self.ler_guardado()
+        self.vistas = None     # as telas já conhecidas nesta sessão
+        self.prova = {}        # escolha de tela ainda não confirmada
+        self.mudadas = {}      # tela -> ligada ou desligada pela ponte, por cima do painel
+        self.avisos = {}       # aviso aberto -> processo
+        self.calados = {}      # programa parado em que a pessoa preferiu esperar -> até quando
+        for nome in ("gurim/apps.json", "gurim/tema", "kdeglobals", "kwinrc", "gurim-desktop/painel.json"):  # a borda e os ajustes mudam na hora
+            try:
+                v = Gio.File.new_for_path(os.path.join(CONF, nome)).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                v.connect("changed", lambda *_: GLib.timeout_add(120, self.painel_mudou))
+                self.vigias.append(v)
+            except GLib.Error as e:
+                print("ponte:", e.message, file=sys.stderr)
+        # Atalhos dos apps: componente -> {ação: (nome à mostra, teclas)}. As teclas do teclado vêm do kglobalshortcutsrc, em "preparar".
+        self.componentes = {"kwin": {}}
+        self.luz = LuzNoturna(lambda mudou: self.con.emit_signal(None, "/org/kde/KWin/NightLight", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                                                 GLib.Variant("(sa{sv}as)", ("org.kde.KWin.NightLight", mudou, []))))
+        for nome, objetos in OBJETOS.items():
+            for caminho, iface in objetos:
+                self.con.register_object(caminho, IFACES[iface], self.chamada, self.ler, self.gravar)
+            Gio.bus_own_name_on_connection(self.con, nome, Gio.BusNameOwnerFlags.DO_NOT_QUEUE,
+                                           lambda _c, n: n == "org.kde.KWin" and avisar_systemd(),
+                                           lambda _c, n: print("sem o nome", n, file=sys.stderr))
+        self.assinar()
+        self.painel_mudou()
+        Gio.bus_watch_name_on_connection(self.con, ILHA[0], Gio.BusNameWatcherFlags.NONE, lambda *_: self.recomecar(), None)
+
+    # ---- compositor ----
+    def assinar(self):
+        s = socket.socket(socket.AF_UNIX)
+        s.connect(SOQUETE)
+        s.sendall(b'{"cmd":"subscribe","events":["windows","outputs","workspaces","keyboard_layout"]}\n')
+        s.setblocking(False)
+        self.assinatura, self.resto = s, b""
+        GLib.io_add_watch(s.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, self.evento)
+
+    def evento(self, *_):
+        try:
+            dados = self.assinatura.recv(1 << 20)
+        except BlockingIOError:
+            return True
+        except OSError:
+            dados = b""
+        if not dados:  # o compositor saiu: a sessão acabou
+            self.laco.quit()
+            return False
+        *linhas, self.resto = (self.resto + dados).split(b"\n")
+        for linha in linhas:
+            try:
+                e = json.loads(linha)
+            except ValueError:
+                continue
+            tipo, valor = e.get("event"), e.get("data")
+            if tipo == "windows":
+                self.janelas = valor
+            elif tipo == "outputs":
+                self.telas = valor
+                GLib.idle_add(self.ver_telas)
+            elif tipo == "workspaces":
+                self.areas = valor
+            elif tipo == "keyboard_layout":
+                self.con.emit_signal(None, "/Layouts", "org.kde.KeyboardLayouts", "layoutChanged", GLib.Variant("(u)", (self.layout()[0],)))
+        if not self.agendado:
+            self.agendado = True
+            GLib.idle_add(self.mudou)
+        return True
+
+    def mudou(self):
+        self.agendado = False
+        self.visual()
+        self.informar()
+        self.ver_travados()
+        estado = (self.area_atual(), self.lista_areas())
+        if self.ultimas_areas and estado != self.ultimas_areas:
+            antes, self.ultimas_areas = self.ultimas_areas, estado
+            if estado[0] != antes[0]:
+                self.sinal_area("currentChanged", GLib.Variant("(s)", (estado[0],)))
+            if estado[1] != antes[1]:
+                self.sinal_area("countChanged", GLib.Variant("(u)", (len(estado[1]),)))
+        self.ultimas_areas = estado
+        if self.saindo and not self.janelas:
+            self.encerrar()
+        return False
+
+    # ---- relato para a Ilha (formato de ilha-janelas/main.js) ----
+    def relato(self):
+        ativas = {a["id"] for a in self.areas if a["active"]}
+        def descreve(j):
+            return {"x": j["x"], "y": j["y"], "w": j["w"], "h": j["h"], "max": j["maximized"] or j["maximized_to_edges"],
+                    "full": j["fullscreen"], "pid": max(j["pid"], 0), "id": j["id"], "title": j["title"]}
+        r = {"v": 1, "windows": [], "screens": [], "active": None, "mouse": "", "apps": [], "mosaic": []}
+        for j in self.janelas:
+            aqui = j["pinned"] or j["workspace"] in ativas
+            if aqui and not j["minimized"] and not j["scratchpad"]:
+                r["windows"].append(descreve(j))
+            if not j["parent"] and j["app_id"] != "gurim-avisos":  # um aviso não é um app: fica fora da dock
+                r["apps"].append({"id": j["id"], "app": j["app_id"], "cls": j["app_id"], "title": j["title"], "min": j["minimized"],
+                                  "att": j["urgent"], "here": aqui, "pid": max(j["pid"], 0)})
+            if j["active"]:
+                r["active"] = {**descreve(j), "app": j["app_id"], "normal": True, "desk": False}
+        for t in self.telas:
+            if not t["enabled"]:
+                continue
+            g = {"name": t["name"], "x": t["position"]["x"], "y": t["position"]["y"], "w": t["logical_size"]["width"], "h": t["logical_size"]["height"]}
+            u = t["usable_area"]
+            r["screens"].append({**g, "ax": u["x"], "ay": u["y"], "aw": u["width"], "ah": u["height"]})
+            if t["focused"]:
+                r["mouse"] = t["name"]
+            daqui = [a for a in self.areas if a["output"] == t["name"]]
+            atual = next((a for a in daqui if a["active"]), None)
+            r["mosaic"].append({**g, "desktop": atual["id"] if atual else "", "layout": NOMES.get(atual["layout"], "") if atual else "",
+                                "monocle": any(j["maximized"] and not j["floating"] and j["workspace"] in ativas and j["output"] == t["name"] for j in self.janelas),
+                                "desktops": [{"id": a["id"], "name": a["name"], "windows": a["occupied"]} for a in daqui]})
+        return r
+
+    def informar(self, primeiro=False):
+        if not self.telas:
+            return
+        texto = json.dumps(self.relato(), ensure_ascii=False)
+        if texto == self.ultimo and not primeiro:
+            return
+        self.ultimo = texto
+        self.con.call(*ILHA, "Informar", GLib.Variant("(s)", (texto,)), None, Gio.DBusCallFlags.NO_AUTO_START, -1, None, None)
+
+    def recomecar(self):
+        self.vez += 1
+        self.informar(True)
+        self.pedir(self.vez)
+
+    def pedir(self, vez):
+        def veio(con, res):
+            try:
+                texto = con.call_finish(res).unpack()[0]
+            except GLib.Error as e:
+                # A Ilha saiu (ela volta pelo aviso do nome) ou demorou: só insiste se ainda é a pergunta atual.
+                if vez == self.vez and not e.matches(Gio.dbus_error_quark(), Gio.DBusError.SERVICE_UNKNOWN):
+                    GLib.timeout_add(1000, lambda: self.pedir(vez))
+                return
+            if vez != self.vez:
+                return
+            try:
+                pedidos = json.loads(texto)
+            except ValueError:
+                pedidos = []
+            for p in pedidos if isinstance(pedidos, list) else []:
+                try:
+                    self.pedido(p)
+                except (KeyError, TypeError, AttributeError) as e:
+                    print("pedido ruim:", e, file=sys.stderr)
+            self.pedir(vez)
+        self.con.call(*ILHA, "Pedir", None, GLib.VariantType("(s)"), Gio.DBusCallFlags.NO_AUTO_START, 40000, None, veio)
+        return False
+
+    def pedido(self, p):
+        op = p.get("op")
+        if op in ("activate", "minimize", "close"):
+            ident = str(p["id"])
+            if any(j["id"] == ident for j in self.janelas):
+                acao({"activate": "window-focus", "minimize": "window-minimize", "close": "window-close"}[op], window=ident)
+        elif op == "mosaicLayout" and p.get("layout") in LAYOUTS:
+            self.modo_na_tela(p["screen"], LAYOUTS[p["layout"]])
+        elif op == "mosaicTiling":
+            self.modo_na_tela(p["screen"], "dwindle" if p.get("on") is True else "stacking")
+        elif op == "mosaicAll":
+            self.modo("tile" if p.get("on") is True else "tradicional")
+        elif op == "monocle":
+            self.focar_tela(p["screen"])
+            acao("window-toggle-maximize")
+
+    # ---- ajustes do painel ----
+    def painel_mudou(self):
+        """Aplica o painel.json: só o que mudou. Um valor que o compositor recusa fica de fora sozinho."""
+        self.lado_dos_botoes()
+        novo = {k: v for k, v in painel("compositor").items() if ACEITA.fullmatch(k)}
+        ligar = lambda d: {k: v for k, v in d.items() if k.startswith("output.") and k.endswith(".enabled")}  # noqa: E731
+        if self.vistas is not None and ligar(novo) != ligar(self.postos):  # mexeu nas telas pelo painel: vale o painel
+            self.guardado["telas"] = {}
+            self.prova = {}
+            self.mudadas = {}
+            self.guardar()
+        for k in [k for k in self.postos if k not in novo]:
+            compositor({"cmd": "config-unset", "args": [k]})
+            del self.postos[k]
+        # Os idiomas vêm antes das variantes, e as telas antes do resto: um depende do outro.
+        for k, v in sorted(novo.items(), key=lambda i: (not i[0].startswith("output."), i[0])):
+            if self.postos.get(k, self) != v:
+                self.postos[k] = v
+                compositor({"cmd": "config-set", "args": [k, toml(v)]})
+        self.visual()
+        self.luz.ajustar(painel("luz"))
+        self.ver_telas()
+        return False
+
+    # ---- o que a ponte guarda para a próxima entrada ----
+    @staticmethod
+    def ler_guardado():
+        try:
+            with open(GUARDADO, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        d = d if isinstance(d, dict) else {}
+        telas = d.get("telas")
+        return {"telas": {k: v for k, v in telas.items() if v in ("esta", "estender", "outra")} if isinstance(telas, dict) else {}, "botoes": d.get("botoes")}
+
+    def guardar(self):
+        gravar(GUARDADO, self.guardado)
+
+    # ---- lado dos botões da janela ----
+    def lado_dos_botoes(self):
+        """O app Layout muda o lado no kwinrc. Só uma mudança lá entra no painel.json: o que o painel gravou depois continua valendo."""
+        c = configparser.RawConfigParser(strict=False, delimiters=("=",))
+        c.optionxform = str
+        try:
+            with open(os.path.join(CONF, "kwinrc"), encoding="utf-8", errors="replace") as f:
+                c.read_string(f.read())
+        except OSError:
+            pass
+        except configparser.Error:
+            return  # gravação pela metade: o arquivo avisa de novo
+        d = c["org.kde.kdecoration2"] if c.has_section("org.kde.kdecoration2") else {}
+        agora = [d.get("ButtonsOnLeft"), d.get("ButtonsOnRight")]
+        antes = self.guardado["botoes"]
+        if agora == antes:
+            return
+        self.guardado["botoes"] = agora
+        self.guardar()
+        lado = "left" if "X" in (agora[0] or "") else "right"
+        if antes is None and (lado == "right" or LADO in painel("compositor")):  # primeira vez: a escolha do painel já existia
+            return
+        try:
+            with open(PAINEL, encoding="utf-8") as f:
+                tudo = json.load(f)
+        except FileNotFoundError:
+            tudo = {}
+        except (OSError, ValueError):
+            return
+        if isinstance(tudo, dict) and isinstance(tudo.setdefault("compositor", {}), dict) and tudo["compositor"].get(LADO) != lado:
+            tudo["compositor"][LADO] = lado
+            gravar(PAINEL, tudo)
+
+    # ---- avisos ----
+    def avisar(self, chave, argumentos, ouvir):
+        """Abre um aviso; ouvir(palavra) recebe cada resposta, e None quando ele fecha."""
+        try:
+            p = subprocess.Popen([os.path.join(AQUI, "avisos"), *argumentos], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        except OSError as e:
+            print("aviso:", e, file=sys.stderr)
+            return
+        self.avisos[chave] = p
+        def veio(_fd, _cond):
+            linha = p.stdout.readline()
+            if linha:
+                ouvir(linha.decode(errors="replace").strip())
+                return True
+            p.stdout.close()
+            GLib.timeout_add(500, lambda: p.poll() is None)
+            if self.avisos.get(chave) is p:
+                del self.avisos[chave]
+            ouvir(None)
+            return False
+        GLib.io_add_watch(p.stdout, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, veio)
+
+    def ver_travados(self):
+        """Um aviso por programa parado. Ele some sozinho se o programa voltar ou fechar."""
+        parados = {}
+        for j in self.janelas:
+            if j.get("unresponsive"):
+                parados.setdefault(j["pid"] if j["pid"] > 0 else j["id"], j)
+        for quem in [q for q in self.calados if q not in parados]:
+            del self.calados[quem]
+        for chave, p in list(self.avisos.items()):
+            if chave[0] == "travado" and chave[1] not in parados:
+                p.terminate()
+        nossos = {p.pid for p in self.avisos.values()}
+        for quem, j in parados.items():
+            if ("travado", quem) in self.avisos or quem in nossos or self.saindo or self.calados.get(quem, 0) > GLib.get_monotonic_time():
+                continue
+            def ouvir(palavra, quem=quem, ident=j["id"]):
+                if palavra == "fechar":
+                    acao("window-kill", window=ident)
+                elif palavra is None and quem not in self.calados:  # esperar, ou o aviso fechou sozinho
+                    self.calados[quem] = GLib.get_monotonic_time() + ESPERA * 1000000
+                    GLib.timeout_add_seconds(ESPERA + 1, lambda: self.calados.pop(quem, None) and self.ver_travados() and False)
+            self.avisar(("travado", quem), ["travado", self.nome_do_app(j), "10"], ouvir)
+
+    @staticmethod
+    def nome_do_app(j):
+        ident = j["app_id"].lower()
+        for a in Gio.AppInfo.get_all() if ident else []:
+            if ident in ((a.get_id() or "").lower().removesuffix(".desktop"), (a.get_startup_wm_class() or "").lower()):
+                return a.get_display_name()
+        return j["title"] or j["app_id"] or "O programa"
+
+    # ---- telas ----
+    def ver_telas(self):
+        """Pergunta o que fazer com uma tela nova, aplica o que já foi respondido e nunca deixa tudo apagado."""
+        aqui = {t["name"]: t for t in self.telas}
+        if not aqui:
+            return False
+        novas = [] if self.vistas is None else [n for n in aqui if n not in self.vistas]
+        self.vistas = set(aqui)
+        for chave, p in list(self.avisos.items()):
+            if chave[0] == "telas" and chave[1] not in aqui:
+                p.terminate()
+        self.prova = {n: v for n, v in self.prova.items() if n in aqui}
+        do_painel = painel("compositor")
+        for n in novas:
+            if len(aqui) > 1 and not any(c[0] == "telas" for c in self.avisos) and self.cara(aqui[n]) not in self.guardado["telas"] \
+                    and f'output."{n}".enabled' not in do_painel:
+                self.perguntar(aqui[n], next(t for m, t in aqui.items() if m != n))
+        quer = {}  # tela -> ligada?, só onde alguém decidiu
+        for n, t in aqui.items():
+            v = do_painel.get(f'output."{n}".enabled')
+            if isinstance(v, bool):
+                quer[n] = v
+        for n, t in aqui.items():
+            escolha = self.prova.get(n) or self.guardado["telas"].get(self.cara(t))
+            if escolha and len(aqui) > 1:
+                quer[n] = escolha != "esta"
+                if escolha == "outra":
+                    quer.update({m: False for m in aqui if m != n})
+        if not any(quer.get(n, True) for n in aqui):
+            quer[self.principal(aqui)] = True
+        for n in sorted(aqui, key=lambda n: not quer.get(n, True)):  # liga antes de desligar
+            certo, posto = quer.get(n, True), self.mudadas.get(n, do_painel.get(f'output."{n}".enabled', True))
+            if certo != posto or (certo and not aqui[n]["enabled"] and n not in self.mudadas):
+                self.mudadas[n] = certo
+                compositor({"cmd": "config-set", "args": [f'output."{n}".enabled', toml(certo)]})
+        for n in [n for n in self.mudadas if n not in aqui]:  # saiu: na volta decide de novo
+            del self.mudadas[n]
+            v = do_painel.get(f'output."{n}".enabled')
+            compositor({"cmd": "config-unset", "args": [f'output."{n}".enabled']} if v is None else {"cmd": "config-set", "args": [f'output."{n}".enabled', toml(v)]})
+        return False
+
+    @staticmethod
+    def cara(t):
+        return t.get("config_name") or t["name"]
+
+    @staticmethod
+    def principal(aqui):
+        return next((n for n in sorted(aqui) if n.startswith(("eDP", "LVDS", "DSI"))), sorted(aqui)[0])
+
+    @staticmethod
+    def nome_da_tela(t):
+        mm = t.get("physical_size") or {}
+        pol = round((mm.get("width_mm", 0) ** 2 + mm.get("height_mm", 0) ** 2) ** .5 / 25.4)
+        return (t.get("model") or t["name"]) + (f' {pol}"' if pol > 4 else "")
+
+    def perguntar(self, nova, outra):
+        nome, cara = nova["name"], self.cara(nova)
+        def trazer():
+            """As janelas da tela apagada vão para uma área escondida da outra: mostra a do aviso, para dar para confirmar."""
+            p = self.avisos.get(("telas", nome))
+            j = next((j for j in self.janelas if p and j["pid"] == p.pid), None)
+            if j:
+                acao("window-focus", window=j["id"])
+            return False
+        def ouvir(palavra):
+            if palavra in ("esta", "outra"):
+                self.prova[nome] = palavra
+                GLib.timeout_add(500, trazer)
+            elif palavra == "manter" and nome in self.prova:
+                self.guardado["telas"][cara] = self.prova.pop(nome)
+                self.guardar()
+            elif palavra in ("estender", "ajustar"):
+                self.guardado["telas"][cara] = "estender"
+                self.guardar()
+                if palavra == "ajustar":
+                    self.abrir_painel("telas")
+            elif palavra in ("voltar", None):  # sem confirmar, ou o aviso caiu no meio
+                self.prova.pop(nome, None)
+            self.ver_telas()
+        self.avisar(("telas", nome), ["telas", self.nome_da_tela(nova), self.nome_da_tela(outra)], ouvir)
+
+    # ---- busca do GurimPad ----
+    def achar(self, texto):
+        """Os ajustes do painel, no formato que a busca da Ilha já entende."""
+        return [(f"{p['id']}/{a or ''}", (p["itens"][a]["titulo"] if a else p["nome"]), {"papel": "preferences-desktop-wallpaper", "bluetooth": "preferences-system-bluetooth"}.get(p["id"], "preferences-system"), 100 if nota >= 3 else 50, min(1.0, .55 + nota / 10),
+                 {"subtext": GLib.Variant("s", "Configurações" + (" › " + p["nome"] if a else ""))}) for nota, p, a in procurar(AJUSTES, texto)[:6]]
+
+    @staticmethod
+    def abrir_painel(*onde):
+        cmd = [os.path.join(AQUI, "configuracoes"), *onde]
+        if subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--", *cmd], check=False, stderr=subprocess.DEVNULL).returncode:
+            subprocess.Popen(cmd, start_new_session=True)
+
+    # ---- modos Tradicional e Tile ----
+    def visual(self):
+        """Lado a lado: vão entre as janelas e borda neon na cor de destaque. Tradicional: sem nada disso.
+
+        Segue o que está na tela, e não quem mudou: vale para o botão da Ilha, o atalho, o menu da área de trabalho ou um só monitor.
+        """
+        tile = any(a["active"] and a["layout"] != "stacking" for a in self.areas)
+        cor = destaque() if tile else ""
+        gosto = painel("tile")
+        vao, borda = gosto.get("vao", 8), gosto.get("borda") is not False
+        vao = str(vao) if isinstance(vao, int) and 0 <= vao <= 100 else "8"
+        if (tile, cor, vao, borda) == self.visual_em_uso:
+            return
+        self.visual_em_uso = (tile, cor, vao, borda)
+        ajustes = [("layout.gap", vao if tile else "0"), ("appearance.border_width", "2" if tile and borda else "0"), ("appearance.outer_border_width", "3" if tile and borda else "0")]
+        if tile:
+            ajustes += [("colors.border.focused", f'"{cor}FF"'), ("colors.border.outer", f'"{cor}59"'), ("colors.border.unfocused", f'"{cor}40"')]
+        for chave, valor in ajustes:
+            compositor({"cmd": "config-set", "args": [chave, valor]})
+
+    def focar_tela(self, nome):
+        if not any(t["name"] == nome and t["focused"] for t in self.telas):
+            acao("output-focus", output=nome)
+
+    def modo_na_tela(self, nome, layout):
+        if any(t["name"] == nome for t in self.telas):
+            self.focar_tela(nome)
+            acao("workspace-set-layout", layout=layout)
+
+    def modo(self, qual):
+        """Troca todas as áreas de trabalho e guarda a escolha para a próxima entrada."""
+        layout = "dwindle" if qual == "tile" else "stacking"
+        if compositor({"cmd": "config-set", "args": ["layout.mode", f'"{layout}"']}) is None:
+            return
+        os.makedirs(os.path.dirname(MODO), exist_ok=True)
+        with open(MODO + ".novo", "w", encoding="utf-8") as f:
+            f.write(qual + "\n")
+        os.replace(MODO + ".novo", MODO)
+
+    def alternar_modo(self):
+        atual = next((a["layout"] for a in self.areas if a["focused"]), "stacking")
+        self.modo("tile" if atual == "stacking" else "tradicional")
+
+    # ---- áreas de trabalho ----
+    def da_tela(self):
+        tela = next((t["name"] for t in self.telas if t["focused"]), self.telas[0]["name"] if self.telas else "")
+        return [a for a in self.areas if a["output"] == tela]
+
+    def lista_areas(self):
+        return [(n, a["id"], a["name"]) for n, a in enumerate(self.da_tela())]
+
+    def area_atual(self):
+        return next((a["id"] for a in self.da_tela() if a["active"]), "")
+
+    def ir_para(self, ident):
+        for a in self.areas:
+            if a["id"] == ident:
+                acao("workspace-switch", index=a["index"], output=a["output"])
+
+    def sinal_area(self, nome, args):
+        self.con.emit_signal(None, "/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager", nome, args)
+
+    # ---- teclado ----
+    def layout(self):
+        """(índice em uso, [(curto, "", longo)])"""
+        r = compositor({"cmd": "keyboard-layouts"}) or []
+        t = next((k for k in r if k.get("main") or k.get("active")), r[0] if r else {}) if isinstance(r, list) else r
+        nomes = t.get("layouts") or t.get("names") or []
+        return int(t.get("active_index", t.get("current_idx", 0)) or 0), [(str(n)[:32], "", str(n)[:64]) for n in nomes]
+
+    # ---- sair ----
+    def sair(self, depois):
+        """Pede a cada janela que feche, como o Plasma: quem tem trabalho por salvar segura a saída."""
+        self.saindo = depois
+        for j in self.janelas:
+            acao("window-close", window=j["id"])
+        if not self.janelas:
+            self.encerrar()
+            return
+        def prazo():
+            if self.saindo:
+                self.saindo = None
+                nomes = ", ".join(sorted({j["title"][:40] or j["app_id"] for j in self.janelas}))
+                subprocess.Popen(["notify-send", "-a", "Gurim Desktop", "-i", "system-log-out", "Saída cancelada", "Ainda abertos: " + nomes])
+            return False
+        GLib.timeout_add_seconds(30, prazo)
+
+    def encerrar(self):
+        depois, self.saindo = self.saindo, None
+        if depois == "sair":
+            acao("session-quit", skip_confirmation=True)
+        elif depois:
+            subprocess.Popen(["systemctl", depois])
+
+    # ---- D-Bus ----
+    def chamada(self, _con, _rem, caminho, iface, metodo, args, resposta):
+        if iface == "org.kde.KWin.ScreenShot2":
+            self.fotografar(_rem, metodo, args, resposta)
+            return
+        a = args.unpack()
+        saida = None
+        if iface == "org.kde.krunner1":
+            saida = {"Match": lambda: GLib.Variant("(a(sssida{sv}))", (self.achar(a[0][:200]),)), "Actions": lambda: GLib.Variant("(a(sss))", ([],)),
+                     "Config": lambda: GLib.Variant("(a{sv})", ({"MinLetterCount": GLib.Variant("i", 2)},))}.get(metodo, lambda: None)()
+            if metodo == "Run" and re.fullmatch(r"[a-z]+/\w*", a[0]):
+                self.abrir_painel(*[x for x in a[0].split("/") if x])
+        elif metodo == "loadScript":
+            saida = GLib.Variant("(i)", (1,))
+            GLib.idle_add(lambda: self.recomecar() and False)
+        elif metodo in ("unloadScript", "isScriptLoaded"):
+            saida = GLib.Variant("(b)", (True,))
+        elif metodo == "isEffectLoaded":
+            saida = GLib.Variant("(b)", (a[0] in self.efeitos(),))
+        elif metodo in ("isEffectSupported", "loadEffect"):
+            saida = GLib.Variant("(b)", (a[0] in ("blur", "wobblywindows"),))
+        elif metodo == "createDesktop":
+            acao("workspace-switch", index=min(len(self.da_tela()) + 1, 64))
+        elif metodo == "currentDesktop":
+            saida = GLib.Variant("(i)", (next((n + 1 for n, i, _ in self.lista_areas() if i == self.area_atual()), 1),))
+        elif metodo == "setCurrentDesktop":
+            saida = GLib.Variant("(b)", (acao("workspace-switch", index=max(1, min(a[0], 64))) is not None,))
+        elif metodo in ("nextDesktop", "previousDesktop"):
+            acao("workspace-next" if metodo == "nextDesktop" else "workspace-previous")
+        elif metodo == "showDesktop":
+            acao("workspace-toggle-show-desktop")
+        elif metodo == "inhibit":
+            saida = GLib.Variant("(u)", (self.luz.pausar(),))
+        elif metodo == "uninhibit":
+            self.luz.voltar(a[0])
+        elif metodo == "queryWindowInfo":
+            j = next((j for j in self.janelas if j["active"]), None)
+            saida = GLib.Variant("(a{sv})", ({"uuid": GLib.Variant("s", j["id"]), "caption": GLib.Variant("s", j["title"])} if j else {},))
+        elif metodo == "killWindow":
+            acao("window-kill")
+        elif metodo == "invokeShortcut":
+            dono = self.componente(caminho)
+            if dono == "kwin":
+                self.atalho(a[0])
+            elif a[0] in self.componentes.get(dono, {}):
+                agora = GLib.get_monotonic_time() // 1000
+                for sinal in ("globalShortcutPressed", "globalShortcutReleased"):
+                    self.con.emit_signal(None, caminho, iface, sinal, GLib.Variant("(ssx)", (dono, a[0], agora)))
+        elif iface in ("org.kde.KGlobalAccel", "org.kde.kglobalaccel.Component"):
+            saida = self.atalhos_dos_apps(metodo, a, caminho)
+        elif metodo == "getLayout":
+            saida = GLib.Variant("(u)", (self.layout()[0],))
+        elif metodo == "getLayoutsList":
+            saida = GLib.Variant("(a(sss))", (self.layout()[1],))
+        elif metodo in ("setLayout", "switchToNextLayout", "switchToPreviousLayout"):
+            total = max(len(self.layout()[1]), 1)
+            passos = (a[0] - self.layout()[0]) % total if metodo == "setLayout" else 1 if metodo == "switchToNextLayout" else total - 1
+            for _ in range(passos):
+                acao("keyboard-layout-next")
+            saida = GLib.Variant("(b)", (True,)) if metodo == "setLayout" else None
+        elif iface == "org.kde.Shutdown":
+            self.sair({"logout": "sair", "logoutAndReboot": "reboot", "logoutAndShutdown": "poweroff"}[metodo])
+        elif iface == "org.kde.LogoutPrompt":
+            subprocess.Popen(["/usr/lib/gurim-desktop/sair", {"promptLogout": "sair", "promptReboot": "reiniciar", "promptShutDown": "desligar"}.get(metodo, "tudo")])
+        resposta.return_value(saida)
+
+    # ---- foto da tela para o Gurim Captura ----
+    def fotografar(self, quem, metodo, args, resposta):
+        """Só atende o motor do Gurim Captura, instalado pelo sistema: o mesmo limite do KWin."""
+        recusa = "org.kde.KWin.ScreenShot2.Error."
+        try:
+            pid = self.con.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+                                     GLib.Variant("(s)", (quem,)), None, Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+            dono = os.stat(f"/proc/{pid}/exe")
+            certo = os.stat(CAPTURA)
+            pode = (dono.st_dev, dono.st_ino) == (certo.st_dev, certo.st_ino) and certo.st_uid == DONO_DA_CAPTURA
+        except (OSError, GLib.Error):
+            pode = False
+        if not pode:
+            resposta.return_dbus_error(recusa + "NoAuthorized", "The process is not authorized to take a screenshot")
+            return
+        a = args.unpack()
+        opcoes, fds = a[-2], resposta.get_message().get_unix_fd_list()
+        fd = fds.get(a[-1])
+        onde, extra = [], {}
+        if metodo == "CaptureArea":
+            onde = ["-g", f"{a[0]},{a[1]} {a[2]}x{a[3]}"]
+        elif metodo in ("CaptureActiveScreen", "CaptureScreen") or (metodo == "CaptureInteractive" and a[0] == 1):
+            nome = a[0] if metodo == "CaptureScreen" else next((t["name"] for t in self.telas if t["focused"]), "")
+            if not any(t["name"] == nome for t in self.telas):
+                nome = None
+            onde, extra = ["-o", nome], {"screen": GLib.Variant("s", nome or "")}
+        elif metodo != "CaptureWorkspace":
+            j = next((j for j in self.janelas if (j["id"] == a[0] if metodo == "CaptureWindow" else j["active"])), None)
+            onde = ["-g", f'{j["x"]},{j["y"]} {j["w"]}x{j["h"]}'] if j else [None]
+            extra = {"windowId": GLib.Variant("s", j["id"])} if j else {}
+        if None in onde:
+            os.close(fd)
+            resposta.return_dbus_error(recusa + "InvalidWindow", "Nada para fotografar")
+            return
+        def tirar():
+            r = subprocess.run(["grim", *(["-c"] if opcoes.get("include-cursor") else []), "-t", "ppm", *onde, "-"], stdout=subprocess.PIPE, check=False)
+            m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", r.stdout)
+            if r.returncode or not m:
+                os.close(fd)
+                GLib.idle_add(lambda: resposta.return_dbus_error(recusa + "Cancelled" if r.returncode else recusa + "Failed", "A captura falhou") and False)
+                return
+            l, h, rgb = int(m.group(1)), int(m.group(2)), r.stdout[m.end():]
+            pixels = bytearray(b"\xff") * (l * h * 4)
+            pixels[0::4], pixels[1::4], pixels[2::4] = rgb[2::3], rgb[1::3], rgb[0::3]
+            u = lambda n: GLib.Variant("u", n)  # noqa: E731
+            dados = {"type": GLib.Variant("s", "raw"), "width": u(l), "height": u(h), "stride": u(l * 4), "format": u(4),
+                     "scale": GLib.Variant("d", next((float(t.get("scale") or 1) for t in self.telas if t["focused"]), 1.0)), **extra}
+            GLib.idle_add(lambda: resposta.return_value(GLib.Variant("(a{sv})", (dados,))) and False)
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(pixels)
+            except OSError:
+                pass  # quem pediu desistiu
+        threading.Thread(target=tirar, daemon=True).start()
+
+    def atalho(self, nome):
+        feito = {"Overview": lambda: acao("overview-toggle"), "Edit Tiles": self.alternar_modo,
+                 "Expose": lambda: acao("overview-toggle", mode="spread"), "Show Desktop": lambda: acao("workspace-toggle-show-desktop"),
+                 "Grid View": lambda: acao("overview-toggle")}.get(nome)
+        if feito:
+            feito()
+
+    @staticmethod
+    def caminho_de(componente):
+        return "/component/" + "".join(c if c.isascii() and c.isalnum() else "_" for c in componente)
+
+    def componente(self, caminho):
+        return next((c for c in self.componentes if self.caminho_de(c) == caminho), "")
+
+    def registrar(self, ident):
+        """ident: [componente, ação, nome do componente, nome da ação]"""
+        dono, acao_ = ident[0][:128], ident[1][:256]
+        if dono not in self.componentes:
+            if len(self.componentes) >= 128 or not dono or self.componente(self.caminho_de(dono)):
+                return None
+            self.componentes[dono] = {}
+            self.con.register_object(self.caminho_de(dono), IFACES["org.kde.kglobalaccel.Component"], self.chamada, self.ler, None)
+        acoes = self.componentes[dono]
+        if acao_ not in acoes and len(acoes) < 512:
+            acoes[acao_] = [ident[3][:256] if len(ident) > 3 else acao_, []]
+        return acoes.get(acao_)
+
+    def infos(self, dono):
+        return [(acao_, nome, dono, dono, "default", "Default Context", [k for t in teclas for k in t[0]], [])
+                for acao_, (nome, teclas) in self.componentes.get(dono, {}).items()]
+
+    def atalhos_dos_apps(self, metodo, a, caminho):
+        V = GLib.Variant
+        if metodo == "allComponents":
+            return V("(ao)", ([self.caminho_de(c) for c in self.componentes],))
+        if metodo == "allMainComponents":
+            return V("(aas)", ([[c, "", c, ""] for c in self.componentes],))
+        if metodo == "allActionsForComponent":
+            dono = a[0][0] if a[0] else ""
+            return V("(aas)", ([[dono, k, dono, v[0]] for k, v in self.componentes.get(dono, {}).items()],))
+        if metodo == "getComponent":
+            return V("(o)", (self.caminho_de(a[0]) if a[0] in self.componentes else "/",))
+        if metodo in ("doRegister", "setShortcutKeys", "setForeignShortcutKeys", "shortcutKeys", "defaultShortcutKeys"):
+            item = self.registrar(a[0]) if len(a[0]) >= 2 else None
+            if item and metodo.startswith("set"):
+                item[1] = a[1][:8]
+            return None if metodo in ("doRegister", "setForeignShortcutKeys") else V("(a(ai))", (item[1] if item else [],))
+        if metodo == "unregister":
+            return V("(b)", (self.componentes.get(a[0], {}).pop(a[1], None) is not None,))
+        if metodo == "globalShortcutsByKey":
+            return V("(a(ssssssaiai))", ([i for c in self.componentes for i in self.infos(c) if i[6] and i[6] == a[0][0]],))
+        if metodo in ("globalShortcutAvailable", "isActive"):
+            return V("(b)", (True,))
+        if metodo == "shortcutNames":
+            return V("(as)", (list(self.componentes.get(self.componente(caminho), {})),))
+        if metodo == "allShortcutInfos":
+            return V("(a(ssssssaiai))", (self.infos(self.componente(caminho)),))
+        return None
+
+    def efeitos(self):
+        ligado = compositor({"cmd": "config-get", "args": ["appearance.blur.enabled"]})
+        return ["wobblywindows"] + (["blur"] if isinstance(ligado, dict) and ligado.get("value") is True else [])
+
+    def ler(self, _con, _rem, caminho, iface, prop):
+        if iface == "org.kde.KWin.NightLight":
+            return self.luz.ler(prop)
+        if prop == "Version":
+            return GLib.Variant("u", 4)
+        if prop in ("friendlyName", "uniqueName"):
+            return GLib.Variant("s", self.componente(caminho))
+        if prop in ("activeEffects", "loadedEffects"):
+            return GLib.Variant("as", self.efeitos())
+        return {"count": lambda: GLib.Variant("u", len(self.lista_areas())), "rows": lambda: GLib.Variant("u", 1),
+                "current": lambda: GLib.Variant("s", self.area_atual()), "desktops": lambda: GLib.Variant("a(uss)", self.lista_areas())}[prop]()
+
+    def gravar(self, _con, _rem, _cam, _iface, prop, valor):
+        if prop == "current":
+            self.ir_para(valor.unpack())
+        return True
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] in (["tile"], ["tradicional"]):
+        Ponte.modo(None, sys.argv[1])
+        sys.exit()
+    signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+    p = Ponte()
+    p.laco.run()

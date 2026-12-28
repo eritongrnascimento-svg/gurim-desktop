@@ -1,5 +1,5 @@
 Package: gurim-pin
-Version: 0.1.0~alfa1
+Version: 0.1.0~beta1
 Section: admin
 Priority: optional
 Architecture: all
@@ -7,7 +7,7 @@ Depends: libpam-modules, pkexec, polkitd, python3, systemd
 Enhances: sddm, swaylock
 Maintainer: Gurim OS <contato@gurimos.cloud>
 Homepage: https://github.com/eritongrnascimento-svg/gurim-desktop
-Description: PIN para entrar no Gurim OS e desbloquear a tela (teste)
+Description: PIN para entrar no Gurim OS e desbloquear a tela (beta)
  Permite entrar e desbloquear a tela com um PIN de 4 a 12 números. A senha
  continua funcionando nos mesmos lugares e é a única aceita pelo sudo e pelos
  pedidos de administrador.

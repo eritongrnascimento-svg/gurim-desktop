@@ -1,0 +1,24 @@
+[Unit]
+Description=Espera a primeira entrada pela tela de login do Gurim
+ConditionPathExists=/var/lib/gurim-login/prova
+After=gurim-login-prova.service display-manager.service
+
+[Service]
+ExecStart=/usr/lib/gurim-login/gurim-login-prova espera
+StateDirectory=gurim-login
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=graphical.target

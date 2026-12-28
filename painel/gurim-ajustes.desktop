@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Configurações do Gurim
+Comment=Acha os ajustes do painel de controle
+Icon=preferences-system
+Type=Service
+X-KDE-ServiceTypes=Plasma/Runner
+X-KDE-PluginInfo-Name=gurim_ajustes
+X-KDE-PluginInfo-EnabledByDefault=true
+X-Plasma-API=DBus
+X-Plasma-DBusRunner-Service=io.github.gurim.Ajustes
+X-Plasma-DBusRunner-Path=/busca
+X-Plasma-Runner-Min-Letter-Count=2

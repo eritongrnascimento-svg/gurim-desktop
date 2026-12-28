@@ -1,0 +1,12 @@
+[Unit]
+Description=Ponte entre a Gurim Shell e o compositor do Gurim Desktop
+PartOf=graphical-session.target
+After=umbriel.service
+Before=ilha.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 -I /usr/lib/gurim-desktop/ponte
+Restart=always
+RestartSec=1
+Slice=session.slice

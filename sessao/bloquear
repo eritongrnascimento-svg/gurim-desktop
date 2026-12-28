@@ -1,17 +1,50 @@
 #!/bin/sh
-# Bloqueia a tela e só volta depois de ela estar fechada. Se o bloqueio cair, abre de novo: a pessoa nunca fica presa no escuro.
+# Bloqueia a tela e só volta depois de ela estar fechada. Primeiro a tela do Gurim; se ela não abrir, travar ou cair, o swaylock
+# assume. Entre uma e outra o compositor mantém tudo fechado: só uma senha aceita abre a sessão.
 L=/usr/lib/gurim-desktop
+R="$XDG_RUNTIME_DIR/gurim-desktop"
+vivo="$R/bloqueio-vivo"
+gurim() {
+  [ -x "$L/tela-bloqueio" ] || return 1
+  rm -f "$vivo"
+  "$L/tela-bloqueio" 9>&- & p=$!
+  n=0; antes=; parado=0
+  while kill -0 $p 2>/dev/null; do
+    if [ ! -s "$vivo" ]; then
+      sleep 0.25 9>&-; n=$((n+1))
+      [ $n -lt 14 ] || kill -9 $p 2>/dev/null     # 3,5 s sem fechar a tela: a suspensão só espera 5 s
+    else
+      # Conta leituras iguais, e não o relógio: ao voltar da suspensão os dois acordam juntos.
+      sleep 1 9>&-; agora=
+      read -r agora < "$vivo" || continue         # pegou o arquivo no meio da escrita
+      if [ "$agora" = "$antes" ]; then parado=$((parado+1)); else parado=0; antes=$agora; fi
+      [ $parado -lt 8 ] || kill -9 $p 2>/dev/null
+    fi
+  done
+  wait $p; c=$?
+  rm -f "$vivo"
+  [ $c = 42 ]                                     # 42 é "senha aceita"; qualquer outro fim não abre
+}
 if [ "${1:-}" = --laco ]; then
-  exec 9> "$XDG_RUNTIME_DIR/gurim-desktop/bloqueio"
-  flock -n 9 || exit 0
-  i=$($L/preparar --imagem 2>/dev/null)
+  mkdir -p "$R"
+  exec 9> "$R/bloqueio"
+  # Espera um pouco: um laço que acabou de morrer pode soltar a trava com atraso. Nenhum filho herda o 9.
+  flock -w 2 9 || exit 0
+  pkill -9 -xu "$(id -u)" tela-bloqueio             # sobra de um laço morto; o compositor segue fechado
+  gurim && exit 0
+  echo "bloqueio: a tela do Gurim não abriu ou parou; uso o swaylock" >&2
+  i=$($L/preparar --imagem 2>/dev/null 9>&-)
   while :; do
     swaylock -c 0A1430 ${i:+-s fill -i "$i"} --indicator-idle-visible --show-failed-attempts --font Inter \
       --inside-color 0A1430CC --ring-color F6B800 --key-hl-color FFFFFF --line-uses-inside --text-color FFFFFF 9>&- && exit 0
     i= # se a imagem for o problema, tenta sem ela
-    sleep 1
+    sleep 1 9>&-
   done
 fi
 setsid "$0" --laco > /dev/null 2>&1 &
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 0.2; pgrep -xu "$(id -u)" swaylock > /dev/null && break; done
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+  sleep 0.2
+  [ -s "$vivo" ] && pgrep -xu "$(id -u)" tela-bloqueio > /dev/null && exit 0   # só o arquivo pode ser sobra
+  pgrep -xu "$(id -u)" swaylock > /dev/null && break
+done
 sleep 0.5

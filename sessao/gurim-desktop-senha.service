@@ -2,9 +2,21 @@
 Description=Pedidos de senha de administrador no Gurim Desktop
 PartOf=graphical-session.target
 After=umbriel.service
+# Falhou três vezes seguidas: o polkit-gnome assume, para nunca ficar sem quem peça a senha.
+OnFailure=gurim-desktop-senha-reserva.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
 
 [Service]
-ExecStart=/usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1
-Restart=always
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/lib/gurim-desktop/pedir-senha
+TimeoutStartSec=20
+WatchdogSec=40
+Restart=on-failure
+# Sem isto a reserva entraria já na primeira queda.
+RestartMode=direct
 RestartSec=1
+# A senha não pode ir parar em um arquivo de despejo se o programa cair.
+LimitCORE=0
 Slice=background.slice

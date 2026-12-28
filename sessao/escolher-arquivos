@@ -1,21 +1,23 @@
 #!/usr/bin/python3
 """Pergunta qual gerenciador de arquivos abre as pastas no Gurim Desktop.
 
-A escolha vai para ~/.config/umbriel-mimeapps.list, que só esta sessão lê: no Plasma nada muda.
+A escolha vai para ~/.config/gurim-mimeapps.list, que só esta sessão lê: no Plasma nada muda.
 Com --primeira (ao entrar), só aparece se houver mais de um instalado e a pessoa ainda não tiver escolhido.
 """
 import configparser, os, sys
-sys.path.insert(0, "/usr/lib/gurim")
+sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/gurim"]
 import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, Gtk  # noqa: E402
-import gurim_motor as M  # noqa: E402
+import visual as V  # noqa: E402
 
 TIPO = "inode/directory"
-ARQUIVO = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "umbriel-mimeapps.list")
+ARQUIVO = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gurim-mimeapps.list")
 CSS = """
-window.ea { background: @m_opaco; }
+window.ea, .ea headerbar { background: @m_opaco; background-image: none; }
+.ea headerbar { border: none; box-shadow: none; min-height: 42px; padding: 0 12px; }
+.dm-titulo-janela { font-weight: 600; color: @m_texto; }
 .ea-titulo { font-size: 19px; font-weight: 700; color: @m_texto; }
 .ea-nota { color: @m_suave; }
 .ea-app { background: @m_card; background-image: none; border: 1px solid @m_linha; border-radius: 4px; padding: 22px 26px;
@@ -60,8 +62,7 @@ class Janela(Gtk.Window):
     def __init__(self, apps, atual):
         super().__init__(title="Gerenciador de arquivos", resizable=False)
         self.set_icon_name("system-file-manager")
-        M.aplicar(self, CSS)
-        # Sem barra própria: o compositor põe a barra de título, com os mesmos botões de todas as janelas.
+        V.ligar(CSS)
         self.get_style_context().add_class("ea")
         self.atual, self.escolhido = atual, False
         caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=28)
@@ -74,7 +75,7 @@ class Janela(Gtk.Window):
         for a in apps:
             linha.pack_start(self.cartao(a), True, True, 0)
         caixa.pack_start(linha, True, True, 0)
-        self.add(caixa)
+        V.janela(self, caixa, "Gerenciador de arquivos", "system-file-manager", "ea")
         self.connect("key-press-event", lambda _j, e: self.close() if e.keyval == Gdk.KEY_Escape else None)
         self.connect("destroy", self.fim)
 

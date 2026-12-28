@@ -1,3 +1,9 @@
+gurim-pin (0.1.0~beta1) resolute; urgency=medium
+
+  * Primeira beta pública. Sem mudanças desde a alfa 1.
+
+ -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 15:30:00 -0300
+
 gurim-pin (0.1.0~alfa1) resolute; urgency=medium
 
   * Primeira versão de testes.

@@ -1,14 +1,15 @@
 Package: gurim-desktop
-Version: 0.1.0~alfa2
+Version: 0.1.0~beta1
 Section: x11
 Priority: optional
 Architecture: amd64
-Depends: @SHLIBS@, gir1.2-gtk-3.0, gurim-comum, ilha, libglib2.0-bin, policykit-1-gnome, python3, python3-gi, python3-gi-cairo, swaybg, swayidle, swaylock, wireplumber, xdg-desktop-portal-gtk, xwayland
+Depends: @SHLIBS@, gir1.2-gtk-3.0, gir1.2-gtk-4.0, gir1.2-gtk4sessionlock-1.0, gir1.2-gtklayershell-0.1, gir1.2-polkit-1.0, grim, gurim-comum, ilha, libglib2.0-bin, libgtk4-layer-shell0, libpam0g, libpython3.14, pkexec, policykit-1-gnome, polkitd, procps, python3, python3-gi, python3-gi-cairo, slurp, swaybg, swayidle, swaylock, util-linux, wireplumber, wl-clipboard, xdg-desktop-portal-gtk, xdg-desktop-portal-wlr, xwayland
+Recommends: ddcutil, gammastep, libpam-kwallet5, socat
 Conflicts: umbriel
 Maintainer: Gurim OS <contato@gurimos.cloud>
 Homepage: https://github.com/eritongrnascimento-svg/gurim-desktop
-Description: Gurim Desktop, a Gurim Shell com compositor próprio (teste)
+Description: Gurim Desktop, a Gurim Shell com compositor próprio (beta)
  Sessão de área de trabalho opcional, que aparece na tela de entrada ao lado do
  Plasma. Une a Gurim Shell ao compositor Umbriel, sem usar o KWin.
  .
- Versão de testes: ainda não substitui o Plasma no uso diário.
+ Versão beta: o Plasma continua instalado, ao lado.
