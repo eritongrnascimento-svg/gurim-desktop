@@ -85,12 +85,17 @@ default_focused = true
 default_pinned = true
 title_bar = "off"
 dim_behind = 0.3
+# O Gurim Emojis fica por cima do app que recebe o emoji.
+[[window_rule]]
+match.app_id = "^gurim-emojis$"
+default_pinned = true
 [keybinds]
 # Sair e bloquear
 "Ctrl+Alt+Delete" = { action = "spawn /usr/lib/gurim-desktop/sair tudo", repeat = false }
 "Mod+L" = { action = "spawn /usr/lib/gurim-desktop/bloquear", repeat = false }
 # Gurim Shell
-"Mod" = "spawn busctl --user call org.gurim.ilha /Ilha org.gurim.IlhaLauncher openLauncher"
+# O arquivo existe enquanto o Gurim Teclado mantém a tecla Windows travada (modo jogo).
+"Mod" = "spawn [ -e $XDG_RUNTIME_DIR/gurim-teclado-trava ] || busctl --user call org.gurim.ilha /Ilha org.gurim.IlhaLauncher openLauncher"
 "Mod+V" = { action = "spawn /usr/lib/gurim-desktop/copiados", repeat = false }
 # Os atalhos dos apps do Gurim (Print Screen, Emojis, Monitor...) vêm do próprio app: ver "preparar".
 # Programas

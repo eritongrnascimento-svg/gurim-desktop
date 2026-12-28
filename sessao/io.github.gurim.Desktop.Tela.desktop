@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Compartilhar a tela
+Comment=Escolhe a tela ou a janela que um programa pode mostrar
+Exec=/usr/lib/gurim-desktop/escolher-tela
+Icon=video-display
+NoDisplay=true

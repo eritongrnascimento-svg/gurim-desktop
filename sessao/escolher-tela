@@ -1,0 +1,111 @@
+#!/usr/bin/python3
+"""Pergunta qual tela ou janela um programa pode gravar ou compartilhar.
+
+Quem chama é o xdg-desktop-portal-wlr: manda uma opção por linha e lê de volta a linha escolhida. Fechar sem escolher
+não devolve nada, e o pedido é recusado. Os nomes vêm dos programas abertos: aqui são só texto.
+"""
+import os, re, sys
+sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/gurim"]
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+import visual as V  # noqa: E402
+
+CSS = """
+window.et, .et headerbar { background: @m_opaco; background-image: none; }
+.et headerbar { border: none; box-shadow: none; min-height: 42px; padding: 0 12px; }
+.dm-titulo-janela { font-weight: 600; color: @m_texto; }
+.et-titulo { font-size: 19px; font-weight: 700; color: @m_texto; }
+.et-nota { color: @m_suave; }
+.et-parte { font-size: 11px; font-weight: 600; color: @m_fraco; }
+.et-item { background: @m_card; background-image: none; border: 1px solid @m_linha; border-radius: 4px; padding: 9px 13px;
+  box-shadow: none; color: @m_texto; text-shadow: none; }
+.et-item:hover, .et-item:focus { background: @m_card2; border-color: @m_destaque; }
+.et-nome { font-weight: 600; }
+.et scrolledwindow, .et viewport { background: none; border: none; }
+"""
+
+
+def ler(texto):
+    telas, janelas = [], []
+    for linha in texto.splitlines()[:300]:
+        if linha.startswith("Monitor: "):
+            telas.append((linha, linha[9:].strip(), "video-display"))
+        elif linha.startswith("Window: "):
+            # Entre parênteses, no fim, vem só o número interno da janela.
+            nome = re.sub(r" \([^()]*\)$", "", linha[8:].strip())
+            janelas.append((linha, nome or "Janela sem nome", "window-duplicate"))
+    return telas, janelas
+
+
+class Janela(Gtk.Window):
+    def __init__(self, telas, janelas):
+        super().__init__(title="Compartilhar a tela", resizable=False)
+        self.set_icon_name("video-display")
+        self.set_keep_above(True)
+        self.escolha = None
+        V.ligar(CSS)
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=24)
+        for texto, classe in (("O que pode ser mostrado?", "et-titulo"),
+                              ("Um programa pediu para gravar ou compartilhar. Feche para não permitir.", "et-nota")):
+            caixa.pack_start(self.rotulo(texto, classe), False, False, 0)
+        colunas = Gtk.Box(spacing=18, homogeneous=bool(telas and janelas), margin_top=12)
+        for titulo, itens in (("TELAS", telas), ("JANELAS", janelas)):
+            if not itens:
+                continue
+            lado = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            lado.pack_start(self.rotulo(titulo, "et-parte"), False, False, 0)
+            lista = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            for i in itens:
+                lista.pack_start(self.item(*i), False, False, 0)
+            if len(itens) > 6:
+                rola = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=370)
+                rola.add(lista)
+                lista = rola
+            lado.pack_start(lista, True, True, 0)
+            colunas.pack_start(lado, True, True, 0)
+        caixa.pack_start(colunas, True, True, 0)
+        V.janela(self, caixa, "Compartilhar a tela", "video-display", "et")
+        self.set_title("Compartilhar a tela")
+        self.connect("key-press-event", lambda _j, e: self.close() if e.keyval == Gdk.KEY_Escape else None)
+        self.connect("destroy", Gtk.main_quit)
+
+    def rotulo(self, texto, classe):
+        r = Gtk.Label(label=texto, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=60)
+        r.get_style_context().add_class(classe)
+        return r
+
+    def item(self, linha, nome, icone):
+        b = Gtk.Button()
+        b.set_size_request(300, -1)
+        b.get_style_context().add_class("et-item")
+        b.get_accessible().set_name(nome)
+        c = Gtk.Box(spacing=12)
+        c.pack_start(Gtk.Image(icon_name=icone, pixel_size=28), False, False, 0)
+        r = self.rotulo(nome, "et-nome")
+        r.set_max_width_chars(34)
+        c.pack_start(r, True, True, 0)
+        b.add(c)
+        b.connect("clicked", self.escolher, linha)
+        return b
+
+    def escolher(self, _b, linha):
+        self.escolha = linha
+        self.close()
+
+
+def main():
+    GLib.set_prgname("io.github.gurim.Desktop.Tela")
+    telas, janelas = ler(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    if not (telas or janelas) or not Gtk.init_check()[0]:
+        return
+    j = Janela(telas, janelas)
+    j.show_all()
+    Gtk.main()
+    if j.escolha:
+        print(j.escolha, flush=True)
+
+
+if __name__ == "__main__":
+    main()

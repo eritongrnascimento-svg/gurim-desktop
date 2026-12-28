@@ -1,8 +1,8 @@
 diff --git a/meson.build b/meson.build
-index a385f77..41a3131 100644
+index a385f77..0c3ccad 100644
 --- a/meson.build
 +++ b/meson.build
-@@ -537,6 +537,13 @@ color_management_server_c = custom_target(
+@@ -537,6 +537,15 @@ color_management_server_c = custom_target(
    output: 'color-management-v1-server-protocol.c',
    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
  )
@@ -11,12 +11,14 @@ index a385f77..41a3131 100644
 +gurim_blur_c = custom_target('blur-protocol.c', input: 'protocols/blur.xml', output: 'blur-protocol.c', command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 +gurim_plasma_window_management_h = custom_target('plasma-window-management-server-protocol.h', input: 'protocols/plasma-window-management.xml', output: 'plasma-window-management-server-protocol.h', command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 +gurim_plasma_window_management_c = custom_target('plasma-window-management-protocol.c', input: 'protocols/plasma-window-management.xml', output: 'plasma-window-management-protocol.c', command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
++gurim_fake_input_h = custom_target('fake-input-server-protocol.h', input: 'protocols/fake-input.xml', output: 'fake-input-server-protocol.h', command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
++gurim_fake_input_c = custom_target('fake-input-protocol.c', input: 'protocols/fake-input.xml', output: 'fake-input-protocol.c', command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 +gurim_appmenu_h = custom_target('appmenu-server-protocol.h', input: 'protocols/appmenu.xml', output: 'appmenu-server-protocol.h', command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 +gurim_appmenu_c = custom_target('appmenu-protocol.c', input: 'protocols/appmenu.xml', output: 'appmenu-protocol.c', command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
  ext_background_effect_xml = wayland_protocols_dep.get_variable(pkgconfig: 'pkgdatadir') / 'staging/ext-background-effect/ext-background-effect-v1.xml'
  ext_background_effect_server_h = custom_target(
    'ext-background-effect-v1-server-protocol.h',
-@@ -917,6 +924,7 @@ core_sources = files(
+@@ -917,6 +926,7 @@ core_sources = files(
    'src/server/color_manager.cpp',
    'src/server/color_description.cpp',
    'src/server/background_effect.cpp',
@@ -24,11 +26,11 @@ index a385f77..41a3131 100644
    'src/server/backend_manager.cpp',
    'src/server/drm_lease.cpp',
    'src/server/activation.cpp',
-@@ -1088,6 +1096,7 @@ umbriel_core = static_library(
+@@ -1088,6 +1098,7 @@ umbriel_core = static_library(
      xdg_shell_client_c,
      color_management_server_h,
      color_management_server_c,
-+    gurim_blur_h, gurim_blur_c, gurim_plasma_window_management_h, gurim_plasma_window_management_c, gurim_appmenu_h, gurim_appmenu_c,
++    gurim_blur_h, gurim_blur_c, gurim_plasma_window_management_h, gurim_plasma_window_management_c, gurim_appmenu_h, gurim_fake_input_h, gurim_appmenu_c, gurim_fake_input_c,
      ext_background_effect_server_h,
      ext_background_effect_server_c,
      xdg_output_server_h,
@@ -110,6 +112,115 @@ index 0000000..477bd72
 +      <request name="release" type="destructor">
 +        <description summary="release the blur object"/>
 +      </request>
++  </interface>
++</protocol>
+diff --git a/protocols/fake-input.xml b/protocols/fake-input.xml
+new file mode 100644
+index 0000000..33734c0
+--- /dev/null
++++ b/protocols/fake-input.xml
+@@ -0,0 +1,103 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="fake_input">
++  <copyright><![CDATA[
++    SPDX-FileCopyrightText: 2015 Martin Gräßlin
++
++    SPDX-License-Identifier: LGPL-2.1-or-later
++  ]]></copyright>
++  <interface name="org_kde_kwin_fake_input" version="6">
++      <description summary="Fake input manager">
++        This interface allows other processes to provide fake input events.
++        Purpose is on the one hand side to provide testing facilities like XTest on X11.
++        But also to support use case like kdeconnect's mouse pad interface.
++
++        A compositor should not trust the input received from this interface.
++        Clients should not expect that the compositor honors the requests from this
++        interface.
++
++        Warning! The protocol described in this file is a desktop environment
++        implementation detail. Regular clients must not use this protocol.
++        Backward incompatible changes may be added without bumping the major
++        version of the extension.
++      </description>
++      <request name="authenticate">
++          <description summary="Information why the client wants to use the interface">
++              A client should use this request to tell the compositor why it wants to
++              use this interface. The compositor might use the information to decide
++              whether it wants to grant the request. The data might also be passed to
++              the user to decide whether the application should get granted access to
++              this very privileged interface.
++          </description>
++          <arg name="application" type="string" summary="user visible name of the application"/>
++          <arg name="reason" type="string" summary="reason why the application wants to use this interface"/>
++      </request>
++      <request name="pointer_motion">
++          <arg name="delta_x" type="fixed"/>
++          <arg name="delta_y" type="fixed"/>
++      </request>
++      <request name="button">
++        <arg name="button" type="uint"/>
++        <arg name="state" type="uint"/>
++      </request>
++      <request name="axis">
++        <arg name="axis" type="uint"/>
++        <arg name="value" type="fixed"/>
++      </request>
++      <request name="touch_down" since="2">
++         <description summary="touch down event">
++             A client should use this request to send touch down event at specific
++             coordinates.
++         </description>
++         <arg name="id" type="uint" summary="unique id for touch down event"/>
++         <arg name="x" type="fixed" summary="x coordinate for touch down event"/>
++         <arg name="y" type="fixed" summary="y coordinate for touch down event"/>
++      </request>
++      <request name="touch_motion" since="2">
++          <description summary="touch motion event">
++              A client should use this request to send touch motion to specific position.
++          </description>
++          <arg name="id" type="uint" summary="unique id for touch motion event"/>
++          <arg name="x" type="fixed" summary="x coordinate for touch motion event"/>
++          <arg name="y" type="fixed" summary="y coordinate for touch motion event"/>
++      </request>
++      <request name="touch_up" since="2">
++          <description summary="touch up event">
++              A client should use this request to send touch up event.
++          </description>
++          <arg name="id" type="uint" summary="unique id for touch up event"/>
++      </request>
++      <request name="touch_cancel" since="2">
++          <description summary="touch cancel event">
++              A client should use this request to cancel the current
++              touch event.
++          </description>
++      </request>
++      <request name="touch_frame" since="2">
++          <description summary="touch frame event">
++              A client should use this request to send touch frame event.
++          </description>
++      </request>
++      <request name="pointer_motion_absolute" since="3">
++          <arg name="x" type="fixed"/>
++          <arg name="y" type="fixed"/>
++      </request>
++      <request name="keyboard_key" since="4">
++        <arg name="button" type="uint"/>
++        <arg name="state" type="uint"/>
++      </request>
++
++      <!-- Version 5 additions -->
++
++      <request name="destroy" type="destructor" since="5">
++        <description summary="Destroy the fake input device"/>
++      </request>
++
++      <!-- Version 6 additions -->
++
++      <request name="keyboard_keysym" since="6">
++        <arg name="keysym" type="uint"/>
++        <arg name="state" type="uint"/>
++      </request>
++
 +  </interface>
 +</protocol>
 diff --git a/protocols/plasma-window-management.xml b/protocols/plasma-window-management.xml
@@ -639,14 +750,19 @@ index 3a59817..b8ef329 100644
            real("dim", 0.0, 1.0, &A::Scratchpad::dim),
 diff --git a/src/gurim/kde_protocols.cpp b/src/gurim/kde_protocols.cpp
 new file mode 100644
-index 0000000..6ee4c4c
+index 0000000..9b9cd62
 --- /dev/null
 +++ b/src/gurim/kde_protocols.cpp
-@@ -0,0 +1,744 @@
+@@ -0,0 +1,910 @@
 +#include "gurim/kde_protocols.h"
 +
 +#include "appmenu-server-protocol.h"
 +#include "blur-server-protocol.h"
++#include "fake-input-server-protocol.h"
++#include "config/config.h"
++#include "input/keyboard_layout.h"
++#include "input/seat.h"
++#include "server/keyboards.h"
 +#include "layer/layer_surface.h"
 +#include "plasma-window-management-server-protocol.h"
 +#include "server/server.h"
@@ -655,13 +771,19 @@ index 0000000..6ee4c4c
 +
 +#include <algorithm>
 +#include <array>
++#include <ctime>
 +#include <fstream>
++#include <linux/input-event-codes.h>
 +#include <map>
 +#include <set>
 +#include <string>
 +#include <sys/stat.h>
 +#include <unordered_map>
 +#include <vector>
++
++extern "C" {
++#include <wlr/interfaces/wlr_keyboard.h>
++}
 +
 +namespace gurim {
 +
@@ -671,6 +793,7 @@ index 0000000..6ee4c4c
 +    // Só o administrador escreve aqui: um caminho de programa por linha.
 +    constexpr const char* kAllowedFile = "/usr/share/gurim-desktop/autorizados";
 +    constexpr const char* kWindowManagement = "org_kde_plasma_window_management";
++    constexpr const char* kFakeInput = "org_kde_kwin_fake_input";
 +
 +    // Ver e controlar outras janelas, a tela, a área de transferência e o teclado: só para quem está na lista.
 +    constexpr std::array<std::string_view, 16> kSensitive = {
@@ -752,6 +875,12 @@ index 0000000..6ee4c4c
 +      return clients().emplace(client, std::move(entry)).first->second->allowed;
 +    }
 +
++    uint32_t milliseconds() {
++      timespec now{};
++      clock_gettime(CLOCK_MONOTONIC, &now);
++      return static_cast<uint32_t>(now.tv_sec * 1000 + now.tv_nsec / 1000000);
++    }
++
 +    void destroyResource(wl_client*, wl_resource* resource) { wl_resource_destroy(resource); }
 +  } // namespace
 +
@@ -764,7 +893,7 @@ index 0000000..6ee4c4c
 +      // Sem este, os apps pedem o vidro pelo protocolo do KDE, que faz o mesmo.
 +      return Access::Deny;
 +    }
-+    if (interface == kWindowManagement) {
++    if (interface == kWindowManagement || interface == kFakeInput) {
 +      return remembered(client) ? Access::Allow : Access::Deny;
 +    }
 +    if (std::ranges::find(kSensitive, interface) != kSensitive.end()) {
@@ -774,6 +903,148 @@ index 0000000..6ee4c4c
 +  }
 +
 +  struct KdeProtocols::Impl {
++    // ---- teclas de colar ----
++    // Só o teclado, só para programas da lista e nunca com a tela bloqueada. As teclas vão direto para a janela em
++    // foco: não acionam os atalhos da sessão.
++    struct FakeKeyboard {
++      Impl* impl = nullptr;
++      wlr_keyboard keyboard{};
++      bool ready = false;
++      std::set<uint32_t> pressed;
++
++      explicit FakeKeyboard(Impl* owner) : impl(owner) {
++        static constexpr wlr_keyboard_impl kKind{.name = "gurim-colar", .led_update = nullptr};
++        wlr_keyboard_init(&keyboard, &kKind, "Gurim: teclado de colar");
++        // O mesmo teclado da pessoa; num PC sem teclado (só toque), o escolhido nas Configurações.
++        if (wlr_keyboard* source = impl->server.keyboards().layoutSource(); source != nullptr && source->keymap != nullptr) {
++          ready = wlr_keyboard_set_keymap(&keyboard, source->keymap);
++          wlr_keyboard_notify_modifiers(&keyboard, 0, 0, source->modifiers.locked, source->modifiers.group);
++          return;
++        }
++        const umbriel::XkbNames names =
++            umbriel::resolveXkbNames(umbriel::config().input.keyboard, nullptr, impl->server.keyboards().systemKeymap());
++        const auto text = [](const std::string& value) { return value.empty() ? nullptr : value.c_str(); };
++        const xkb_rule_names rules{
++            .rules = nullptr,
++            .model = text(names.model),
++            .layout = text(names.layout),
++            .variant = text(names.variant),
++            .options = text(names.options),
++        };
++        if (xkb_context* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS); context != nullptr) {
++          if (xkb_keymap* keymap = xkb_keymap_new_from_names(context, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS); keymap != nullptr) {
++            ready = wlr_keyboard_set_keymap(&keyboard, keymap);
++            xkb_keymap_unref(keymap);
++          }
++          xkb_context_unref(context);
++        }
++      }
++      ~FakeKeyboard() { wlr_keyboard_finish(&keyboard); }
++      FakeKeyboard(const FakeKeyboard&) = delete;
++      FakeKeyboard& operator=(const FakeKeyboard&) = delete;
++
++      void send(uint32_t key, bool down) {
++        if (!ready || down == pressed.contains(key)) {
++          return;
++        }
++        if (down) {
++          pressed.insert(key);
++        } else {
++          pressed.erase(key);
++        }
++        wlr_seat* seat = impl->server.seat()->wlr();
++        wlr_keyboard_key_event event{
++            .time_msec = milliseconds(),
++            .keycode = key,
++            .update_state = true,
++            .state = down ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED,
++        };
++        wlr_seat_set_keyboard(seat, &keyboard);
++        wlr_keyboard_notify_key(&keyboard, &event);
++        wlr_seat_keyboard_notify_key(seat, event.time_msec, key, event.state);
++        wlr_seat_keyboard_notify_modifiers(seat, &keyboard.modifiers);
++        // Tudo solto: volta a valer o teclado de verdade, com o que estiver apertado nele.
++        if (wlr_keyboard* source = impl->server.keyboards().layoutSource(); pressed.empty() && source != nullptr) {
++          wlr_seat_set_keyboard(seat, source);
++          wlr_seat_keyboard_notify_modifiers(seat, &source->modifiers);
++        }
++      }
++      void releaseAll() {
++        while (!pressed.empty()) {
++          send(*pressed.begin(), false);
++        }
++      }
++    };
++    std::set<wl_resource*> fakeKeyboards;
++    wl_global* fakeInputGlobal = nullptr;
++
++    static void fakeKey(wl_resource* resource, uint32_t key, uint32_t state) {
++      auto* keyboard = static_cast<FakeKeyboard*>(wl_resource_get_user_data(resource));
++      if (keyboard == nullptr || key > KEY_MAX || state > WL_KEYBOARD_KEY_STATE_PRESSED) {
++        return;
++      }
++      if (keyboard->impl->server.sessionLocked()) {
++        keyboard->releaseAll();
++        return;
++      }
++      keyboard->send(key, state == WL_KEYBOARD_KEY_STATE_PRESSED);
++    }
++    // A tecla que produz o símbolo sem Shift no teclado em uso; 0 se não houver.
++    static uint32_t keyForSym(FakeKeyboard* owner, xkb_keysym_t sym) {
++      if (owner == nullptr || !owner->ready) {
++        return 0;
++      }
++      wlr_keyboard* keyboard = &owner->keyboard;
++      const xkb_keycode_t last = xkb_keymap_max_keycode(keyboard->keymap);
++      for (xkb_keycode_t code = std::max<xkb_keycode_t>(xkb_keymap_min_keycode(keyboard->keymap), 9); code <= last; ++code) {
++        const xkb_keysym_t* syms = nullptr;
++        const int count = xkb_keymap_key_get_syms_by_level(keyboard->keymap, code, keyboard->modifiers.group, 0, &syms);
++        if (count == 1 && syms[0] == sym) {
++          return code - 8;
++        }
++      }
++      return 0;
++    }
++    static void bindFakeInput(wl_client* client, void* data, uint32_t version, uint32_t id) {
++      static const auto nothing2 = [](wl_client*, wl_resource*, uint32_t, uint32_t) {};
++      static const struct org_kde_kwin_fake_input_interface kImpl = {
++          .authenticate = [](wl_client*, wl_resource*, const char*, const char*) {},
++          .pointer_motion = [](wl_client*, wl_resource*, wl_fixed_t, wl_fixed_t) {},
++          .button = nothing2,
++          .axis = [](wl_client*, wl_resource*, uint32_t, wl_fixed_t) {},
++          .touch_down = [](wl_client*, wl_resource*, uint32_t, wl_fixed_t, wl_fixed_t) {},
++          .touch_motion = [](wl_client*, wl_resource*, uint32_t, wl_fixed_t, wl_fixed_t) {},
++          .touch_up = [](wl_client*, wl_resource*, uint32_t) {},
++          .touch_cancel = [](wl_client*, wl_resource*) {},
++          .touch_frame = [](wl_client*, wl_resource*) {},
++          .pointer_motion_absolute = [](wl_client*, wl_resource*, wl_fixed_t, wl_fixed_t) {},
++          .keyboard_key = [](wl_client*, wl_resource* resource, uint32_t key, uint32_t state) { fakeKey(resource, key, state); },
++          .destroy = destroyResource,
++          .keyboard_keysym =
++              [](wl_client*, wl_resource* resource, uint32_t sym, uint32_t state) {
++                auto* keyboard = static_cast<FakeKeyboard*>(wl_resource_get_user_data(resource));
++                if (const uint32_t key = keyForSym(keyboard, sym); key != 0) {
++                  fakeKey(resource, key, state);
++                }
++              },
++      };
++      wl_resource* resource = wl_resource_create(client, &org_kde_kwin_fake_input_interface, static_cast<int>(version), id);
++      if (resource == nullptr) {
++        wl_client_post_no_memory(client);
++        return;
++      }
++      auto* impl = static_cast<Impl*>(data);
++      impl->fakeKeyboards.insert(resource);
++      wl_resource_set_implementation(resource, &kImpl, new FakeKeyboard(impl), [](wl_resource* gone) {
++        // O programa saiu ou caiu com a tecla apertada: solta por ele.
++        if (auto* keyboard = static_cast<FakeKeyboard*>(wl_resource_get_user_data(gone)); keyboard != nullptr) {
++          keyboard->releaseAll();
++          keyboard->impl->fakeKeyboards.erase(gone);
++          delete keyboard;
++        }
++      });
++    }
++
 +    // ---- vidro ----
 +    struct Blur {
 +      Impl* impl = nullptr;
@@ -820,16 +1091,22 @@ index 0000000..6ee4c4c
 +      blurGlobal = wl_global_create(display, &org_kde_kwin_blur_manager_interface, 1, this, bindBlur);
 +      menuGlobal = wl_global_create(display, &org_kde_kwin_appmenu_manager_interface, 2, this, bindMenu);
 +      windowGlobal = wl_global_create(display, &org_kde_plasma_window_management_interface, 16, this, bindWindows);
++      fakeInputGlobal = wl_global_create(display, &org_kde_kwin_fake_input_interface, 6, this, bindFakeInput);
 +    }
 +
 +    ~Impl() {
 +      if (idle != nullptr) {
 +        wl_event_source_remove(idle);
 +      }
-+      for (wl_global* global : {blurGlobal, menuGlobal, windowGlobal}) {
++      for (wl_global* global : {blurGlobal, menuGlobal, windowGlobal, fakeInputGlobal}) {
 +        if (global != nullptr) {
 +          wl_global_destroy(global);
 +        }
++      }
++      for (wl_resource* resource : fakeKeyboards) {
++        auto* keyboard = static_cast<FakeKeyboard*>(wl_resource_get_user_data(resource));
++        delete keyboard;
++        wl_resource_set_user_data(resource, nullptr);
 +      }
 +      while (!blurs.empty()) {
 +        dropBlur(blurs.begin()->second.get());

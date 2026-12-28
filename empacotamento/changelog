@@ -4,6 +4,10 @@ gurim-desktop (0.1.0~beta1) resolute; urgency=medium
   * Escolha do que o vidro mostra: o papel de parede ou as janelas de trás.
   * O nome do ambiente aparece como Gurim Desktop Environment (GDE), sem citar o KDE.
   * Os atalhos dos apps do Gurim funcionam: os do Gurim Captura, como Super + Print Screen, os Emojis, o Monitor e o Teclado.
+  * O Gurim Emojis insere no app que estava aberto, e o que estava copiado volta depois.
+  * Gravar e compartilhar a tela funcionam, com uma janela para escolher a tela ou a janela.
+  * Abrir e salvar arquivos usa a janela do Gurim Files quando ele é o gerenciador padrão.
+  * Gurim Monitor, Jogos, Smart, Leitor, Teclado e Informações do sistema conversam com a sessão.
   * Oferece os apps do Gurim na primeira entrada. Nenhum é obrigatório.
 
  -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 15:30:00 -0300

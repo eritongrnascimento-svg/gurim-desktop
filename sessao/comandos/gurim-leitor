@@ -1,0 +1,29 @@
+#!/usr/bin/python3 -P
+"""O Gurim Leitor nesta sessão. Só o versículo do dia muda: ele fica na área de trabalho, atrás das janelas. O app instalado não muda."""
+import os
+import sys
+
+APP = "/usr/bin/gurim-leitor"
+if "--versiculo" in sys.argv[1:]:
+    import runpy
+
+    import gi
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("GtkLayerShell", "0.1")
+    from gi.repository import Gtk, GtkLayerShell
+
+    mostrar = Gtk.Window.show_all
+
+    def na_mesa(janela):
+        if janela.get_title() == "Versículo do dia":
+            GtkLayerShell.init_for_window(janela)
+            GtkLayerShell.set_namespace(janela, "gurim-versiculo")
+            GtkLayerShell.set_layer(janela, GtkLayerShell.Layer.BOTTOM)
+        mostrar(janela)
+
+    Gtk.Window.show_all = na_mesa
+    sys.argv[0] = APP
+    runpy.run_path(APP, run_name="__main__")
+else:
+    os.execv(APP, [APP, *sys.argv[1:]])

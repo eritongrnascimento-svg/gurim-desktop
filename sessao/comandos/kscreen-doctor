@@ -1,0 +1,35 @@
+#!/usr/bin/python3 -P
+"""As telas, para os apps do Gurim que perguntam ao Plasma. O original fica esperando para sempre fora dele."""
+import json
+import subprocess
+import sys
+
+UMBRIEL = "/usr/lib/gurim-desktop/bin/umbriel"
+
+
+def perguntar(*pedido):
+    return subprocess.run([UMBRIEL, *pedido], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
+
+
+def telas():
+    lista = sorted(json.loads(perguntar("outputs", "--json").stdout), key=lambda t: not t.get("focused"))
+    saida = []
+    for n, t in enumerate(lista, 1):
+        modos = [{"id": str(i), "name": f"{m['width']}x{m['height']}@{m['refresh_mhz'] / 1000:.0f}", "refreshRate": m["refresh_mhz"] / 1000,
+                  "size": {"width": m["width"], "height": m["height"]}} for i, m in enumerate(t["modes"])]
+        saida.append({"id": n, "name": t["name"], "connected": True, "enabled": t["enabled"], "priority": n if t["enabled"] else 0, "scale": t.get("scale") or 1,
+                      "modes": modos, "currentModeId": next((str(i) for i, m in enumerate(t["modes"]) if m["current"]), ""),
+                      "pos": t.get("position") or {}, "size": t.get("logical_size") or {}})
+    return {"outputs": saida}
+
+
+pedido = sys.argv[1:]
+try:
+    if pedido in (["-j"], ["--json"]):
+        print(json.dumps(telas()))
+    elif len(pedido) == 2 and pedido[0] == "--dpms" and pedido[1] in ("on", "off"):
+        sys.exit(perguntar("msg", "dpms-" + pedido[1]).returncode)
+    else:
+        sys.exit("No Gurim Desktop, mude as telas em Configurações > Telas.")
+except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+    sys.exit(f"Não consegui ler as telas: {e}")

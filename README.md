@@ -61,6 +61,7 @@ As capturas são reais, feitas em ambiente de teste.
 - Um programa que já roda na sua conta ainda pode chamar as ferramentas autorizadas (`grim`, `wl-paste`) para ver a tela ou o que foi copiado.
 - O Gurim Files já aberto só muda de acabamento quando é aberto de novo.
 - Na primeira entrada, uma tela oferece os apps do Gurim que você ainda não tem. Nenhum é obrigatório.
+- Gravar pelo Gurim Captura 1.3.1 ainda não funciona: falta uma correção no app. Compartilhar a tela ou uma janela com outros programas funciona, com cerca de 20 quadros por segundo em nosso teste.
 
 ## Como é feito
 

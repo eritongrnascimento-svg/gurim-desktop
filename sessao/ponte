@@ -4,7 +4,7 @@
 De um lado, o compositor (soquete dele, uma linha JSON por pedido). Do outro, os nomes do KDE que a Ilha usa no D-Bus.
 Só repassa: não lê o conteúdo das janelas nem grava nos ajustes do Plasma.
 """
-import configparser, json, os, re, shutil, signal, socket, subprocess, sys, threading, unicodedata
+import configparser, json, os, re, shutil, signal, socket, subprocess, sys, threading, unicodedata, uuid
 from gi.repository import Gio, GLib
 
 SOQUETE = os.environ.get("UMBRIEL_SOCKET", "")
@@ -22,6 +22,7 @@ XML = """<node>
  <method name="unloadScript"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
  <method name="isScriptLoaded"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
  <method name="start"/></interface>
+<interface name="org.kde.kwin.Script"><method name="run"/><method name="stop"/></interface>
 <interface name="org.kde.kwin.Effects">
  <property name="activeEffects" type="as" access="read"/><property name="loadedEffects" type="as" access="read"/>
  <method name="isEffectLoaded"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
@@ -65,6 +66,7 @@ XML = """<node>
  <method name="setShortcutKeys"><arg type="as" direction="in"/><arg type="a(ai)" direction="in"/><arg type="u" direction="in"/><arg type="a(ai)" direction="out"/></method>
  <method name="setForeignShortcutKeys"><arg type="as" direction="in"/><arg type="a(ai)" direction="in"/></method>
  <method name="globalShortcutsByKey"><arg type="(ai)" direction="in"/><arg type="(i)" direction="in"/><arg type="a(ssssssaiai)" direction="out"/></method>
+ <method name="actionList"><arg type="(ai)" direction="in"/><arg type="as" direction="out"/></method>
  <method name="globalShortcutAvailable"><arg type="(ai)" direction="in"/><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
 </interface>
 <interface name="org.kde.KWin.NightLight">
@@ -96,7 +98,7 @@ XML = """<node>
 </node>"""
 IFACES = {i.name: i for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces}
 OBJETOS = {  # nome no barramento -> [(caminho, interface)]
-    "org.kde.KWin": [("/Scripting", "org.kde.kwin.Scripting"), ("/Effects", "org.kde.kwin.Effects"), ("/KWin", "org.kde.KWin"),
+    "org.kde.KWin": [("/Scripting", "org.kde.kwin.Scripting"), ("/Scripting/Script1", "org.kde.kwin.Script"), ("/Effects", "org.kde.kwin.Effects"), ("/KWin", "org.kde.KWin"),
                      ("/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager"), ("/org/kde/KWin/NightLight", "org.kde.KWin.NightLight"),
                      ("/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2")],
     "org.kde.kglobalaccel": [("/kglobalaccel", "org.kde.KGlobalAccel"), ("/component/kwin", "org.kde.kglobalaccel.Component")],
@@ -317,6 +319,7 @@ class Ponte:
             except GLib.Error as e:
                 print("ponte:", e.message, file=sys.stderr)
         # Atalhos dos apps: componente -> {ação: (nome à mostra, teclas)}. As teclas do teclado vêm do kglobalshortcutsrc, em "preparar".
+        self.otimizadores = {}
         self.componentes = {"kwin": {}}
         self.luz = LuzNoturna(lambda mudou: self.con.emit_signal(None, "/org/kde/KWin/NightLight", "org.freedesktop.DBus.Properties", "PropertiesChanged",
                                                                  GLib.Variant("(sa{sv}as)", ("org.kde.KWin.NightLight", mudou, []))))
@@ -374,6 +377,7 @@ class Ponte:
         self.agendado = False
         self.visual()
         self.informar()
+        self.ver_otimizadores()
         self.ver_travados()
         estado = (self.area_atual(), self.lista_areas())
         if self.ultimas_areas and estado != self.ultimas_areas:
@@ -798,9 +802,16 @@ class Ponte:
                 self.abrir_painel(*[x for x in a[0].split("/") if x])
         elif metodo == "loadScript":
             saida = GLib.Variant("(i)", (1,))
-            GLib.idle_add(lambda: self.recomecar() and False)
+            if a[1].startswith("gurim-emojis-"):
+                self.emojis(_rem, a[0], a[1])
+            elif a[1].startswith("gurim-otimizador"):
+                self.otimizador(_rem, a[0], a[1])
+            elif a[1] != "gurim-leitor-versiculo":  # o versículo já nasce atrás das janelas: ver comandos/gurim-leitor
+                GLib.idle_add(lambda: self.recomecar() and False)
         elif metodo in ("unloadScript", "isScriptLoaded"):
             saida = GLib.Variant("(b)", (True,))
+            if metodo == "unloadScript":
+                self.otimizadores.pop(a[0], None)
         elif metodo == "isEffectLoaded":
             saida = GLib.Variant("(b)", (a[0] in self.efeitos(),))
         elif metodo in ("isEffectSupported", "loadEffect"):
@@ -905,6 +916,56 @@ class Ponte:
                 pass  # quem pediu desistiu
         threading.Thread(target=tirar, daemon=True).start()
 
+    # ---- Gurim Emojis: "qual era a janela ativa?" e "volte para ela". Só estes pedidos; o script em si nunca é executado. ----
+    @staticmethod
+    def uuid_de(ident):
+        return "{%s}" % uuid.uuid5(uuid.NAMESPACE_OID, "gurim-desktop:" + ident)
+
+    def emojis(self, quem, arquivo, pedido):
+        if pedido == "gurim-emojis-anotar":
+            j = next((j for j in self.janelas if j["active"]), None)
+            if j and j["app_id"] != "gurim-emojis":
+                self.con.call(quem, "/io/github/gurim/Emojis/KWin", "io.github.gurim.Emojis.KWin", "Anotar",
+                              GLib.Variant("(ss)", (self.uuid_de(j["id"]), j["app_id"])), None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None, None)
+        elif pedido == "gurim-emojis-ativar":
+            try:
+                with open(arquivo, encoding="utf-8") as f:
+                    achado = re.search(r'const id = "(\{[0-9a-fA-F-]{36}\})"', f.read(4096))
+            except (OSError, UnicodeDecodeError):
+                return
+            j = next((j for j in self.janelas if achado and self.uuid_de(j["id"]) == achado[1]), None)
+            if j:
+                acao("window-focus", window=j["id"])
+
+    # ---- Gurim Monitor: o otimizador precisa saber quais apps têm janela aberta ou em tela cheia. Vai sem o título. ----
+    def otimizador(self, quem, arquivo, pedido):
+        try:
+            with open(arquivo, encoding="utf-8") as f:
+                texto = f.read(16384)
+        except (OSError, UnicodeDecodeError):
+            return
+        agora = self.para_otimizador()
+        if "if (true)" in texto and len(self.otimizadores) < 16:
+            self.otimizadores[pedido] = (quem, agora)
+        self.avisar_otimizador(quem, "lista", agora.values())
+
+    def para_otimizador(self):
+        return {j["id"]: {"pid": max(j["pid"], 0), "app": j["app_id"], "classe": j["app_id"], "id": self.uuid_de(j["id"]), "tela_cheia": bool(j["fullscreen"])}
+                for j in self.janelas}
+
+    def avisar_otimizador(self, quem, tipo, janelas):
+        self.con.call(quem, "/org/gurim/Otimizador", "org.gurim.Otimizador", "Janelas", GLib.Variant("(s)", (json.dumps({"tipo": tipo, "janelas": list(janelas)}),)),
+                      None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None, None)
+
+    def ver_otimizadores(self):
+        for pedido, (quem, antes) in list(self.otimizadores.items()):
+            agora = self.para_otimizador()
+            self.otimizadores[pedido] = (quem, agora)
+            for tipo, quais in (("abriu", [j for i, j in agora.items() if i not in antes]), ("fechou", [j for i, j in antes.items() if i not in agora]),
+                                ("tela_cheia", [j for i, j in agora.items() if i in antes and j["tela_cheia"] != antes[i]["tela_cheia"]])):
+                if quais:
+                    self.avisar_otimizador(quem, tipo, quais)
+
     def atalho(self, nome):
         feito = {"Overview": lambda: acao("overview-toggle"), "Edit Tiles": self.alternar_modo,
                  "Expose": lambda: acao("overview-toggle", mode="spread"), "Show Desktop": lambda: acao("workspace-toggle-show-desktop"),
@@ -954,6 +1015,8 @@ class Ponte:
             return None if metodo in ("doRegister", "setForeignShortcutKeys") else V("(a(ai))", (item[1] if item else [],))
         if metodo == "unregister":
             return V("(b)", (self.componentes.get(a[0], {}).pop(a[1], None) is not None,))
+        if metodo == "actionList":  # quem já usa esta tecla; vazio: ninguém
+            return V("(as)", (next(([dono, k, dono, v[0]] for dono, c in self.componentes.items() for k, v in c.items() if any(t[0] and t[0] == a[0][0] for t in v[1])), []),))
         if metodo == "globalShortcutsByKey":
             return V("(a(ssssssaiai))", ([i for c in self.componentes for i in self.infos(c) if i[6] and i[6] == a[0][0]],))
         if metodo in ("globalShortcutAvailable", "isActive"):

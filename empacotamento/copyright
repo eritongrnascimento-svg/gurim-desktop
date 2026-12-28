@@ -22,8 +22,21 @@ License: GPL-3+
 Files: usr/lib/gurim-desktop/bin/* usr/lib/gurim-desktop/share/*
 Copyright: 2026 Umbriel Authors
  2017, 2018 Drew DeVault
-2014 Jari Vetoniemi
+ 2014 Jari Vetoniemi
 License: Expat
+
+Files: usr/lib/gurim-desktop/bin/umbriel
+Comment:
+ O compositor é Expat. Dentro dele vai código gerado de descrições de protocolos do KDE
+ (umbriel/gurim.patch, pasta protocols): blur, fake-input e plasma-window-management, sob
+ LGPL-2.1 ou mais nova, e appmenu, sob Expat. A fonte completa está no endereço acima.
+Copyright: 2026 Umbriel Authors
+ 2026 Gurim OS
+ 2013-2014 Pier Luigi Fiorini
+ 2015 Martin Gräßlin
+ 2015 Marco Martin
+ 2017 David Edmundson
+License: Expat and LGPL-2.1+
 
 Files: usr/lib/gurim-desktop/lib/*
 Copyright: 2017, 2018 Drew DeVault
@@ -57,3 +70,11 @@ License: Expat
  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
+
+License: LGPL-2.1+
+ This library is free software; you can redistribute it and/or modify it under
+ the terms of the GNU Lesser General Public License as published by the Free
+ Software Foundation; either version 2.1 of the License, or (at your option)
+ any later version.
+ .
+ On Debian systems, the full text is in /usr/share/common-licenses/LGPL-2.1.

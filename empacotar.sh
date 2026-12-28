@@ -36,7 +36,7 @@ install -Dm755 -s "$o/bin/umbriel" "$b/bin/umbriel"
 install -Dm755 "$o/bin/start-umbriel" "$b/bin/start-umbriel"
 install -Dm644 -s trabalho/wl/lib/libwlroots-0.20.so "$b/lib/libwlroots-0.20.so"
 cp -r "$o/share" "$b/share"; rm -rf "$b/share/wayland-sessions"
-install -m755 sessao/sessao sessao/preparar sessao/escolher-arquivos sessao/bandeja sessao/bloquear sessao/carteira sessao/ponte sessao/aparelhos sessao/sair sessao/copiados sessao/mesa sessao/sem-plasma sessao/aquecer sessao/avisos sessao/pedir-senha sessao/aplicativos "$b/"
+install -m755 sessao/sessao sessao/preparar sessao/escolher-arquivos sessao/escolher-tela sessao/bandeja sessao/bloquear sessao/carteira sessao/ponte sessao/aparelhos sessao/sair sessao/copiados sessao/mesa sessao/sem-plasma sessao/aquecer sessao/avisos sessao/pedir-senha sessao/aplicativos "$b/"
 install -m644 sessao/visual.py sessao/bloqueio.py "$b/"
 # A tela de bloqueio tem programa próprio: só um arquivo do administrador pode ser autorizado a trancar a tela.
 gcc -O2 -Wall -fPIE -pie -Wl,-z,relro,-z,now -s -o "$b/tela-bloqueio" sessao/tela-bloqueio.c -Wl,--no-as-needed -l:libgtk4-layer-shell.so.0 -l:libpython3.14.so.1.0
@@ -53,10 +53,14 @@ install -Dm644 painel/gurim-ajustes.desktop "$p/usr/share/$nome/ocultar/krunner/
 printf 'Com este arquivo, a primeira entrada oferece os apps do Gurim que faltam.\n' | install -Dm644 /dev/stdin "$p/usr/share/$nome/oferecer-apps"
 # Quem pode ver janelas, fotografar a tela e ler o que foi copiado. Só o administrador muda.
 install -Dm644 sessao/autorizados "$p/usr/share/$nome/autorizados"
-install -Dm644 -t "$p/usr/share/applications" sessao/io.github.gurim.Desktop.Arquivos.desktop
+install -Dm644 -t "$p/usr/share/applications" sessao/io.github.gurim.Desktop.Arquivos.desktop sessao/io.github.gurim.Desktop.Tela.desktop
 install -Dm644 sessao/umbriel.toml "$p/usr/share/$nome/umbriel.toml"
 install -Dm644 sessao/gurim-desktop.desktop "$p/usr/share/wayland-sessions/gurim-desktop.desktop"
 install -Dm644 sessao/gurim-portals.conf "$p/usr/share/xdg-desktop-portal/gurim-portals.conf"
+# De novo na pasta que só esta sessão lê: o Gurim Files escreve um kde-portals.conf em /etc/xdg, que ganharia do de cima
+# e deixaria a sessão sem gravar nem compartilhar a tela.
+install -Dm644 sessao/gurim-portals.conf "$p/usr/share/$nome/ajustes/xdg-desktop-portal/gurim-portals.conf"
+install -Dm644 sessao/portal-wlr.conf "$p/etc/xdg/xdg-desktop-portal-wlr/Gurim"
 u="$p/usr/lib/systemd/user"
 install -Dm644 -t "$u" sessao/umbriel.service sessao/gurim-desktop-{fundo,mesa,arquivos,aquecer,senha,senha-reserva,aplicativos,bandeja,bloqueio,carteira,ponte,aparelhos}.service
 # Peças que a sessão liga e religa sozinha: papel de parede, ícones da bandeja e pedidos de senha.
@@ -83,6 +87,7 @@ libs=$(cd "$t" && dpkg-shlibdeps -O -l"$raiz/$b/lib" "$raiz/$b/bin/umbriel" "$ra
 rm -r "$t"
 [[ $libs == *libinput10* ]] || { echo "não achei as dependências do programa"; exit 1; }
 mkdir -p "$p/DEBIAN"
+printf '/etc/xdg/xdg-desktop-portal-wlr/Gurim\n' > "$p/DEBIAN/conffiles"
 tam=$(find "$p/usr" -type f -printf '%s\n' | awk '{s+=int(($1+1023)/1024)} END{print s}')
 sed "s/@SHLIBS@/$libs/; /^Architecture:/a Installed-Size: $tam" empacotamento/control > "$p/DEBIAN/control"
 (cd "$p" && find usr -type f ! -path '*\\*' -print0 | LC_ALL=C sort -z | xargs -0 md5sum) > "$p/DEBIAN/md5sums"

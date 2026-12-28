@@ -21,6 +21,8 @@ XML = """<node>
  <method name="Inhibit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="u" direction="out"/></method>
  <method name="UnInhibit"><arg type="u" direction="in"/></method>
  <method name="HasInhibit"><arg type="b" direction="out"/></method></interface>
+<interface name="org.kde.Solid.PowerManagement.PolicyAgent"><method name="ListInhibitions"><arg type="a(ss)" direction="out"/></method></interface>
+<interface name="org.kde.Solid.PowerManagement.Actions.SuspendSession"><method name="suspendToRam"/><method name="suspendToDisk"/></interface>
 <interface name="org.kde.klipper.klipper">
  <method name="getClipboardContents"><arg type="s" direction="out"/></method>
  <method name="setClipboardContents"><arg type="s" direction="in"/></method>
@@ -41,6 +43,8 @@ IFACES = {i.name: i for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces}
 NOMES = {
     "org.freedesktop.ScreenSaver": [("/ScreenSaver", "org.freedesktop.ScreenSaver"), ("/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver")],
     "org.freedesktop.PowerManagement": [("/org/freedesktop/PowerManagement/Inhibit", "org.freedesktop.PowerManagement.Inhibit")],
+    "org.kde.Solid.PowerManagement": [("/org/kde/Solid/PowerManagement/PolicyAgent", "org.kde.Solid.PowerManagement.PolicyAgent"),
+                                      ("/org/kde/Solid/PowerManagement/Actions/SuspendSession", "org.kde.Solid.PowerManagement.Actions.SuspendSession")],
     "org.kde.klipper": [("/klipper", "org.kde.klipper.klipper")],
     "org.kde.ScreenBrightness": [("/org/kde/ScreenBrightness", "org.kde.ScreenBrightness")],
 }
@@ -152,13 +156,13 @@ class Descanso:
             except OSError as e:
                 print("descanso:", e, file=sys.stderr)
 
-    def segurar(self, dono):
+    def segurar(self, dono, nome, porque):
         if len(self.pedidos) >= 256:
             return 0
         self.numero += 1
         n = self.numero
         vigia = Gio.bus_watch_name_on_connection(self.con, dono, Gio.BusNameWatcherFlags.NONE, None, lambda *_: self.soltar(n, dono))
-        self.pedidos[n] = (dono, vigia)
+        self.pedidos[n] = (dono, vigia, nome[:128], porque[:256])
         if len(self.pedidos) == 1:
             self.refazer()
         return n
@@ -311,9 +315,13 @@ class Aparelhos:
         elif metodo == "SimulateUserActivity":
             self.descanso.refazer()  # recomeça a contagem
         elif metodo == "Inhibit":
-            saida = V("(u)", (self.descanso.segurar(dono),))
+            saida = V("(u)", (self.descanso.segurar(dono, *a),))
         elif metodo == "UnInhibit":
             self.descanso.soltar(a[0], dono)
+        elif metodo == "ListInhibitions":
+            saida = V("(a(ss))", ([p[2:] for p in self.descanso.pedidos.values()],))
+        elif metodo in ("suspendToRam", "suspendToDisk"):
+            subprocess.Popen(["systemctl", "suspend" if metodo == "suspendToRam" else "hibernate"], start_new_session=True)
         elif metodo == "HasInhibit":
             saida = V("(b)", (bool(self.descanso.pedidos),))
         elif metodo == "getClipboardContents":
