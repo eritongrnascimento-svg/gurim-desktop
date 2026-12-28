@@ -12,6 +12,11 @@ $L/bin/start-umbriel &
 p=$!
 trap 'kill -TERM $p 2>/dev/null' HUP INT TERM
 while kill -0 $p 2>/dev/null; do wait $p; r=$?; done
+# Pacote removido com a sessão aberta: o umbriel-shutdown.target já não existe e o start-umbriel não consegue encerrar.
+# Sem isto o compositor fica solto e a próxima entrada no Plasma perde a Ilha. Parar pelo nome não depende do arquivo.
+if systemctl --user --quiet is-active umbriel.service; then
+  timeout 15 systemctl --user stop umbriel.service umbriel-session.target graphical-session.target graphical-session-pre.target
+fi
 [ "$r" = 0 ] || echo "gurim-desktop: o compositor terminou com o código $r" >&2
 systemctl --user unset-environment XDG_DATA_DIRS QT_QPA_PLATFORMTHEME XCURSOR_THEME XCURSOR_SIZE
 [ -z "$antes" ] || systemctl --user set-environment "XDG_DATA_DIRS=$antes"

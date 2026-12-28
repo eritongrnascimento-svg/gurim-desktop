@@ -1,3 +1,10 @@
+gurim-desktop (0.1.0~alfa2) resolute; urgency=medium
+
+  * Corrige a Ilha ausente no Plasma depois de remover o pacote com a sessão
+    Gurim Desktop aberta: o compositor agora é sempre encerrado ao sair.
+
+ -- Gurim OS <contato@gurimos.cloud>  Sun, 27 Dec 2026 21:43:22 -0300
+
 gurim-desktop (0.1.0~alfa1) resolute; urgency=medium
 
   * Primeira versão de testes: sessão opcional com a Gurim Shell sobre o
