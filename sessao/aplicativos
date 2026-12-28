@@ -9,7 +9,7 @@ sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/gurim"]
 import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 import visual as V  # noqa: E402
 
 LIGADO = os.path.join(os.environ.get("GURIM_DESKTOP_DADOS", "/usr/share/gurim-desktop"), "oferecer-apps")
@@ -26,6 +26,14 @@ APPS = {  # só estes nomes chegam ao apt
     "gurim-store": ("Store", "Loja de aplicativos"), "gurim-converter": ("Converter", "Áudio, vídeo e imagem"), "gurim-recovery": ("Recovery", "Recuperar o sistema"),
     "gurim-davinci": ("DaVinci", "Preparar o DaVinci Resolve"),
 }
+
+
+def icone(pacote):
+    """O app ainda não está no PC: o desenho dele vem com a sessão."""
+    f = os.path.join(os.environ.get("GURIM_DESKTOP_DADOS", "/usr/share/gurim-desktop"), "icones", pacote + ".svg")
+    return Gio.FileIcon.new(Gio.File.new_for_path(f)) if os.path.exists(f) else Gio.ThemedIcon.new("gurim-logo")
+
+
 CSS = """
 window.ap, .ap headerbar { background: @m_opaco; background-image: none; }
 .ap headerbar { border: none; border-bottom: 1px solid @m_linha; box-shadow: none; min-height: 44px; padding: 0 12px; }
@@ -134,8 +142,7 @@ class Janela(Gtk.Window):
         b = Gtk.ToggleButton(active=True)
         b.get_style_context().add_class("ap-app")
         c = Gtk.Box(spacing=11)
-        tema = Gtk.IconTheme.get_default()
-        c.add(Gtk.Image(icon_name=pacote if tema.has_icon(pacote) else "application-x-executable", pixel_size=34))
+        c.add(Gtk.Image(gicon=icone(pacote), pixel_size=34))
         t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         t.add(rotulo(nome, "ap-nome"))
         t.add(rotulo(texto, "ap-mini", ellipsize=Pango.EllipsizeMode.END, max_width_chars=22, width_chars=20))
@@ -277,6 +284,8 @@ def main():
         sys.exit(f"não consegui ler a lista de programas: {e}")
     if not apps:  # tudo já instalado, ou sem repositório: tenta na próxima entrada
         print("aplicativos: nada a oferecer", file=sys.stderr)
+        if mostrar and shutil.which("notify-send"):
+            subprocess.run(["notify-send", "-a", "Gurim Desktop", "-i", "gurim-logo", "Apps do Gurim", "Nenhum app novo para instalar agora."], check=False)
         return
 
     def abrir():

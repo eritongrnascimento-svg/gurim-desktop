@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Apps do Gurim
+Comment=Escolhe quais apps do Gurim instalar
+Exec=/usr/lib/gurim-desktop/aplicativos --mostrar
+Icon=gurim-logo
+Categories=System;
+StartupWMClass=gurim-desktop-aplicativos

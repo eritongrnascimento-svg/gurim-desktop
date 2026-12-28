@@ -20,7 +20,7 @@ ARQUIVOS=("gurim-desktop_${VERSAO/-/.}_amd64.deb" "gurim-login_${VERSAO/-/.}_all
 PACOTES=(gurim-desktop gurim-login gurim-pin)
 CHAVE=BEDC89D70A28B88968CE73AA39DDA0BDBBB64621
 
-diz() { printf '%s\n' "$*"; }
+diz() { printf '%s\n' "$@"; }
 para() { printf '\nParei: %s\n' "$*" >&2; exit 1; }
 versao_de() { dpkg-query -W -f '${db:Status-Status} ${Version}' "$1" 2>/dev/null | sed -n 's/^installed //p'; }
 

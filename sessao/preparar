@@ -59,7 +59,12 @@ def telas():
             linhas.append(f'mode = "{int(m["width"])}x{int(m["height"])}@{m["refreshRate"] / 1000:g}"')
         linhas.append(f'position = [{int(i["position"]["x"])}, {int(i["position"]["y"])}]')
         escala = float(t.get("scale") or 1)
-        linhas.append(f"scale = {escala if 0.5 <= escala <= 5 else 1.0}")
+        if not 0.5 <= escala <= 5:
+            escala = 1.0
+        # Resolução trocada sem ajustar a escala: os botões das janelas ficariam fora da tela.
+        if escala > 1 and m.get("width") and m.get("height"):
+            escala = max(1.0, min(escala, int(max(m["width"], m["height"]) / 960 * 4) / 4, int(min(m["width"], m["height"]) / 540 * 4) / 4))
+        linhas.append(f"scale = {escala}")
         if t.get("transform") in GIRO:
             linhas.append(f'transform = "{GIRO[t["transform"]]}"')
         linhas.append("")

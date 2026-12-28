@@ -52,7 +52,9 @@ install -m755 painel/configuracoes "$b/"
 python3 painel/gerar-ajustes.py; install -Dm644 painel/ajustes.json "$p/usr/share/$nome/ajustes.json"
 install -Dm644 painel/krunnerrc "$p/usr/share/$nome/ajustes/krunnerrc"
 install -Dm644 painel/systemsettings.desktop "$p/usr/share/$nome/ocultar/applications/systemsettings.desktop"
+install -Dm644 -t "$p/usr/share/$nome/ocultar/applications" sessao/gurim-desktop-aplicativos.desktop
 install -Dm644 sessao/gurim-visao-geral.desktop "$p/usr/share/$nome/ocultar/applications/gurim-visao-geral.desktop"
+install -Dm644 -t "$p/usr/share/$nome/icones" sessao/icones/*.svg
 install -Dm644 -t "$p/usr/share/icons/hicolor/scalable/apps" sessao/gurim-visao-geral.svg sessao/gurim-visao-geral-symbolic.svg
 install -Dm644 painel/gurim-ajustes.desktop "$p/usr/share/$nome/ocultar/krunner/dbusplugins/gurim-ajustes.desktop"
 # Liga a oferta dos apps do Gurim na primeira entrada. Sem este arquivo ela nunca abre.
