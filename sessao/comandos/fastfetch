@@ -1,0 +1,3 @@
+#!/bin/sh
+# O nome interno da sessão continua "Gurim:KDE": é por ele que Chrome e outros acham as senhas já guardadas. Aqui só muda o nome mostrado.
+XDG_CURRENT_DESKTOP="Gurim Desktop Environment (GDE)" exec /usr/bin/fastfetch "$@"

@@ -1497,10 +1497,10 @@ class Painel(Gtk.ApplicationWindow):
         topo.add(Gtk.Image(icon_name="gurim-logo", pixel_size=64))
         t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         t.add(rotulo(so.get("PRETTY_NAME", "Gurim OS"), "dc-nome"))
-        t.add(rotulo("Gurim Desktop " + self.versao(), "dc-sub"))
+        t.add(rotulo("Gurim Desktop Environment (GDE) " + self.versao(), "dc-sub"))
         topo.add(t)
         a.add(topo)
-        dados = [("Sistema", so.get("PRETTY_NAME", "Gurim OS")), ("Ambiente", "Gurim Desktop " + self.versao())]
+        dados = [("Sistema", so.get("PRETTY_NAME", "Gurim OS")), ("Ambiente", "GDE " + self.versao())]
         def dado(i, t, v):
             dados.append((t, v))
             w = rotulo(v, "dc-valor", ellipsize=Pango.EllipsizeMode.END, max_width_chars=34, xalign=1)

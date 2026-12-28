@@ -2,6 +2,8 @@ gurim-desktop (0.1.0~beta1) resolute; urgency=medium
 
   * Primeira beta pública.
   * Escolha do que o vidro mostra: o papel de parede ou as janelas de trás.
+  * O nome do ambiente aparece como Gurim Desktop Environment (GDE), sem citar o KDE.
+  * Os atalhos dos apps do Gurim funcionam: os do Gurim Captura, como Super + Print Screen, os Emojis, o Monitor e o Teclado.
   * Oferece os apps do Gurim na primeira entrada. Nenhum é obrigatório.
 
  -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 15:30:00 -0300

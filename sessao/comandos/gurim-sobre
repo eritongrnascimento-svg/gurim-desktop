@@ -1,0 +1,19 @@
+#!/usr/bin/python3 -P
+"""O app Sobre do Gurim, com o nome desta área de trabalho no lugar do Plasma. O app instalado não muda."""
+import runpy
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/gurim")
+try:
+    import gurim_sobre_dados as dados
+
+    def desktop():
+        v = subprocess.run(["dpkg-query", "-W", "-f", "${Version}", "gurim-desktop"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
+        return ("Gurim Desktop Environment (GDE) " + v).strip()
+
+    dados.desktop = desktop
+except ImportError:
+    pass  # versão nova do app, organizada de outro jeito: abre como ele é
+sys.argv[0] = "/usr/bin/gurim-sobre"
+runpy.run_path(sys.argv[0], run_name="__main__")

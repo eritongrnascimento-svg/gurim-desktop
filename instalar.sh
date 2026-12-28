@@ -126,7 +126,7 @@ instalar() {
 Pronto: Gurim Desktop $VERSAO instalado.
 
 1. Salve o que estiver aberto e reinicie o PC.
-2. Na tela de login, escolha a sessão "Gurim Desktop" e entre com a sua senha.
+2. Na tela de login, escolha a sessão "Gurim Desktop (GDE)" e entre com a sua senha.
 
 Se algo der errado:
   - para usar o Plasma, escolha a sessão dele na tela de login

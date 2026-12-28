@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=Gurim Desktop (teste)
-Comment=Gurim Shell com o compositor Umbriel
+Name=Gurim Desktop (GDE)
+Comment=Gurim Desktop Environment: a área de trabalho do Gurim OS
 Exec=/usr/lib/gurim-desktop/sessao
 Type=Application
 DesktopNames=Gurim;KDE

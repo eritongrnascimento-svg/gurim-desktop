@@ -1,4 +1,4 @@
-# Gurim Desktop (beta)
+# Gurim Desktop Environment (GDE), beta
 
 Ambiente de área de trabalho do Gurim OS: une a [Gurim Shell](https://github.com/eritongrnascimento-svg/gurim-shell) (a Ilha) a um compositor próprio, sem usar o Plasma nem o KWin.
 
@@ -23,7 +23,7 @@ O instalador:
 4. instala sem remover nenhum programa;
 5. liga a tela de login do Gurim, com a sessão **Manutenção** e a volta automática.
 
-Depois, reinicie e escolha **Gurim Desktop** na tela de login.
+Depois, reinicie e escolha **Gurim Desktop (GDE)** na tela de login.
 
 Outras opções: `--sem-login` (não troca a tela de login), `--estado` e `--remover`.
 
@@ -80,6 +80,10 @@ A sessão lê do Plasma as telas, o teclado, o cursor e o papel de parede da pri
 | Super + ↑ ou ↓ | Maximizar ou minimizar |
 | Super + L | Bloquear |
 | Super + V | Copiados |
+| Print Screen | Capturar a tela |
+| Super + Print Screen | Foto do monitor atual |
+| Shift + Print Screen | Foto de todas as telas |
+| Super + Shift + Print Screen | Foto de uma região |
 | Ctrl + Alt + Delete | Tela de sair |
 
 Os atalhos já definidos no Plasma valem por cima destes, lidos a cada entrada.

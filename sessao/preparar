@@ -130,10 +130,29 @@ def tecla(texto):
     return "+".join(partes) if partes[-1] and all(re.fullmatch(r"\w+", p) for p in partes) else None
 
 
+def dos_apps():
+    """Os atalhos que os apps do Gurim instalados pedem no próprio .desktop: {(app, ação): ([teclas], comando)}."""
+    r = {}
+    for pasta in ("applications", "kglobalaccel"):
+        for f in sorted(glob.glob(f"/usr/share/{pasta}/io.github.gurim.*.desktop") + glob.glob(f"/usr/share/{pasta}/gurim-*.desktop")):
+            c = configparser.RawConfigParser(strict=False)
+            c.optionxform = str
+            try:
+                c.read(f, encoding="utf-8")
+            except (OSError, UnicodeDecodeError, configparser.Error):
+                continue
+            for s in c.sections():
+                acao = "_launch" if s == "Desktop Entry" else s[len("Desktop Action "):]
+                teclas, comando = c.get(s, "X-KDE-Shortcuts", fallback=""), re.sub(r"\s*%\w", "", c.get(s, "Exec", fallback=""))
+                if comando and re.fullmatch(r"[\w ./=-]+", comando):
+                    r[os.path.basename(f), acao] = [t for t in re.split(r"\\t|[\t,]", teclas) if t], "spawn " + comando
+    return r
+
+
 def atalhos():
     """Os atalhos que a pessoa já usa no Plasma. Só leitura; um por um, para um estranho não derrubar os outros."""
     c = ini("kglobalshortcutsrc")
-    achados = {}
+    achados, apps = {}, dos_apps()
     for s in c.sections():
         for nome, valor in c.items(s):
             if nome.startswith("_k_") or not re.fullmatch(r"[\w .()+-]{1,120}", nome):
@@ -145,7 +164,8 @@ def atalhos():
                 feito = OUTRAS.get((s, nome))
             elif s.startswith("services]["):
                 app = s[len("services]["):]
-                feito = f"spawn gtk-launch {app}" if nome == "_launch" and re.fullmatch(r"[\w.-]+", app) else None
+                feito = f"spawn gtk-launch {app}" if nome == "_launch" and re.fullmatch(r"[\w.-]+", app) else apps.get((app, nome), ((), None))[1]
+                apps.pop((app, nome), None)  # a pessoa mudou ou desligou: vale a escolha dela, não o padrão do app
             else:  # o app registrou o atalho: a ponte avisa a ele
                 feito = f"spawn busctl --user call org.kde.kglobalaccel /component/{re.sub(r'[^A-Za-z0-9]', '_', s)} org.kde.kglobalaccel.Component invokeShortcut s '{nome}'"
             if feito:
@@ -153,6 +173,11 @@ def atalhos():
                     k = tecla(t) if t and t != "none" else None
                     if k:
                         achados.setdefault(k, feito)
+    for teclas, feito in apps.values():
+        for k in filter(None, map(tecla, teclas)):
+            achados.setdefault(k, feito)
+            if k.endswith("Alt+Print"):  # com Alt, a tecla Print chega com outro nome
+                achados.setdefault(k[:-5] + "Sys_Req", feito)
     # Meta sozinho é do GurimPad e já está no umbriel.toml.
     achados.pop("Mod", None)
     return ["[keybinds]"] + [f"{json.dumps(k)} = {{ action = {json.dumps(a)}, repeat = false }}" for k, a in achados.items()] + [""] if achados else []
