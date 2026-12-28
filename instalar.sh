@@ -22,7 +22,7 @@ CHAVE=BEDC89D70A28B88968CE73AA39DDA0BDBBB64621
 
 diz() { printf '%s\n' "$@"; }
 para() { printf '\nParei: %s\n' "$*" >&2; exit 1; }
-versao_de() { dpkg-query -W -f '${db:Status-Status} ${Version}' "$1" 2>/dev/null | sed -n 's/^installed //p'; }
+versao_de() { dpkg-query -W -f '${db:Status-Status} ${Version}' "$1" 2>/dev/null | sed -n 's/^installed //p' || true; }
 
 chave_publica() {
   cat <<'CHAVE'
