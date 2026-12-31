@@ -161,6 +161,14 @@ class Sistema:
         self._mostrar(a)
         if not self.visivel(a):
             raise Recusa(f"Uma sessão feita à mão em /usr/local/share esconde o {AMBIENTES[a]['nome']}. Nada mudou.")
+        self._so_com_plasma()
+
+    def _so_com_plasma(self):
+        """O Plasma X11 só aparece para quem escolheu o Plasma. Com o Gurim Desktop escolhido, fica só o Plasma Wayland, como alternativa."""
+        x = AMBIENTES["plasma"]["sessoes"][1]
+        escolheu_gde = re.search(r"^\s*escolha=gde\s*$", self.ler("etc/gurim/desktop.conf") or "", re.M)
+        if escolheu_gde and self.entrada("gde") and os.path.exists(self.p("usr/share", x)) and not self._escondida(x) and self._nossa(x):
+            self._esconder(x)
 
     def desligar(self, a):
         b = outro(a)
@@ -186,6 +194,8 @@ class Sistema:
         novo += ("" if novo.endswith("\n") or not novo else "\n") + f"escolha={a}\n"
         if novo != t:
             self.gravar(novo, "etc/gurim/desktop.conf")
+        self._mostrar(a)  # com a escolha já gravada, o Plasma volta com as duas sessões dele
+        self._so_com_plasma()
         self._ultima(a)
         self._entrada_automatica(a)
 
@@ -259,6 +269,7 @@ class Sistema:
         if vivos and marcado in dos and dos[marcado] not in vivos:
             self.definir_padrao(vivos[0])
             feito.append(f"{AMBIENTES[vivos[0]]['nome']} virou o padrão")
+        self._so_com_plasma()
         return feito
 
     def soltar(self):
