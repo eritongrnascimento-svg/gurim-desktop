@@ -514,6 +514,12 @@
     "sub": "",
     "palavras": "cor botão neon borda"
    },
+   "ponteiro": {
+    "icone": "input-mouse",
+    "titulo": "Ponteiro do mouse",
+    "sub": "Passe o mouse para ver o carregamento",
+    "palavras": "cursor seta mouse bico passarinho windows mac tema"
+   },
    "t_letra": {
     "icone": "preferences-desktop-font",
     "titulo": "Tamanho das letras",
@@ -543,6 +549,12 @@
     "titulo": "Imagens",
     "sub": "",
     "palavras": "fundo foto wallpaper"
+   },
+   "slides": {
+    "icone": "folder-open",
+    "titulo": "Slideshow",
+    "sub": "Adicionar pasta de imagens",
+    "palavras": "apresentação intervalo papel de parede"
    },
    "outra": {
     "icone": "folder-open",
@@ -576,21 +588,15 @@
   "itens": {
    "organizar": {
     "icone": "view-grid",
-    "titulo": "Modo",
-    "sub": "Tile põe as janelas lado a lado",
-    "palavras": "tradicional tile mosaico lado"
+    "titulo": "Modo Tile",
+    "sub": "Põe as janelas lado a lado",
+    "palavras": "tradicional mosaico lado organizar"
    },
-   "vao": {
-    "icone": "view-paged",
-    "titulo": "Vão no modo Tile",
-    "sub": "",
-    "palavras": "espaço gap"
-   },
-   "borda": {
-    "icone": "checkbox-checked",
-    "titulo": "Borda neon no modo Tile",
-    "sub": "Na cor de destaque",
-    "palavras": "cor contorno"
+   "posicoes": {
+    "icone": "window-new",
+    "titulo": "Posições e grupos",
+    "sub": "Salve a posição de um app ou abra vários juntos",
+    "palavras": "grupos salvar organizar posição"
    },
    "lado": {
     "icone": "view-dual",
@@ -615,6 +621,96 @@
     "titulo": "Transparência ao arrastar",
     "sub": "",
     "palavras": "opacidade"
+   }
+  }
+ },
+ {
+  "id": "tile",
+  "secao": "Aparência",
+  "icone": "view-grid",
+  "nome": "Modo Tile",
+  "sub": "As janelas se arrumam sozinhas, lado a lado.",
+  "kcm": [
+   "kcm_kwin_tiling"
+  ],
+  "itens": {
+   "t_ligar": {
+    "icone": "view-grid",
+    "titulo": "Usar o modo Tile",
+    "sub": "",
+    "palavras": "ligar desligar tradicional mosaico lado a lado"
+   },
+   "t_arranjo": {
+    "icone": "view-dual",
+    "titulo": "Como as janelas se arrumam",
+    "sub": "",
+    "palavras": "arranjo dividir principal pilha colunas layout"
+   },
+   "t_ponteiro": {
+    "icone": "input-mouse",
+    "titulo": "Nova janela do lado do ponteiro",
+    "sub": "",
+    "palavras": "mouse divisão"
+   },
+   "t_manter": {
+    "icone": "view-dual",
+    "titulo": "Manter as divisões como estão",
+    "sub": "Não rearruma ao fechar uma janela",
+    "palavras": "direção"
+   },
+   "t_tamanho": {
+    "icone": "zoom-fit-best",
+    "titulo": "Tamanho da principal",
+    "sub": "",
+    "palavras": "largura"
+   },
+   "t_lado": {
+    "icone": "view-dual",
+    "titulo": "Lado da principal",
+    "sub": "",
+    "palavras": "esquerda direita meio"
+   },
+   "t_coluna": {
+    "icone": "view-dual",
+    "titulo": "Largura da coluna",
+    "sub": "Nas próximas janelas",
+    "palavras": "tamanho rolar"
+   },
+   "t_centro": {
+    "icone": "format-justify-center",
+    "titulo": "Centralizar a janela em uso",
+    "sub": "",
+    "palavras": "coluna meio"
+   },
+   "t_botoes": {
+    "icone": "window-close",
+    "titulo": "Botões da janela",
+    "sub": "Só na barra do sistema",
+    "palavras": "fechar minimizar maximizar botão"
+   },
+   "t_soltas": {
+    "icone": "window-new",
+    "titulo": "Abrir soltas",
+    "sub": "Calculadora, avisos e vídeo flutuante",
+    "palavras": "flutuante janela solta pip"
+   },
+   "vao": {
+    "icone": "view-paged",
+    "titulo": "Vão entre as janelas",
+    "sub": "",
+    "palavras": "espaço gap"
+   },
+   "borda": {
+    "icone": "checkbox-checked",
+    "titulo": "Borda na janela em uso",
+    "sub": "Na cor de destaque",
+    "palavras": "cor contorno neon"
+   },
+   "t_atalhos": {
+    "icone": "input-keyboard",
+    "titulo": "Atalhos no Tile",
+    "sub": "",
+    "palavras": "teclado setas mover soltar"
    }
   }
  },

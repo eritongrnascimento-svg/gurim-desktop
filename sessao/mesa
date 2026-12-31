@@ -15,9 +15,10 @@ gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell as Camada, Pango, PangoCairo  # noqa: E402
 import visual as V  # noqa: E402
+import papeis  # noqa: E402
 
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gurim-desktop")
-PAPEL, ESTADO, MODO = os.path.join(CONF, "papel"), os.path.join(CONF, "mesa.json"), os.path.join(CONF, "modo")
+PAPEL, ESTADO = os.path.join(CONF, "papel"), os.path.join(CONF, "mesa.json")
 PAINEL = os.path.join(CONF, "painel.json")
 PREPARAR = "/usr/lib/gurim-desktop/preparar"
 LADO, ALTO, ICONE, FOLGA = 108, 112, 56, 12
@@ -97,7 +98,7 @@ class Papel:
 
 def erro(pai, texto):
     d = Gtk.MessageDialog(message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.OK, text=texto)
-    d.set_title("Área de trabalho")
+    V.dialogo(d, "Área de trabalho")
     d.connect("response", lambda j, _r: j.destroy())
     d.show()
 
@@ -135,7 +136,7 @@ def abrir_atalho(caminho, confiar=False, arquivos=()):
         if not (confiar or real.st_mode & stat.S_IXUSR or real.st_uid == 0):
             d = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE, text="Confiar neste atalho?",
                                   secondary_text=f"Ele vai rodar: {(app.get_commandline() or '')[:300]}")
-            d.set_title("Área de trabalho")
+            V.dialogo(d, "Área de trabalho")
             d.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Confiar e abrir", Gtk.ResponseType.OK)
             d.set_default_response(Gtk.ResponseType.CANCEL)
             def decidiu(j, r):
@@ -385,6 +386,7 @@ class Mesa:
                 self.vigia.connect("changed", lambda *_: self.reler_logo())
             except GLib.Error as e:
                 print("mesa:", e.message, file=sys.stderr)
+        self.slides = papeis.Apresentacao(self)
         self.vigia_papel = Gio.File.new_for_path(PAPEL).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
         self.vigia_papel.connect("changed", lambda *_: self.reler_papel())
         self.vigia_painel = Gio.File.new_for_path(PAINEL).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
@@ -546,14 +548,37 @@ class Mesa:
             for t in self.telas.values():
                 t.carregar()
 
-    def trocar_papel(self, caminho, tela=""):
+    def trocar_papel(self, caminho, tela="", automatico=False):
         caminho = arquivo_de(caminho)
         if not caminho or not GdkPixbuf.Pixbuf.get_file_info(caminho)[0]:
             return False
+        if not automatico:
+            pasta, segundos, ativo = papeis.ler()
+            if ativo:
+                papeis.salvar(pasta, segundos, False)
+                self.slides.reler()
         self.papel.trocar(caminho, tela)
         for t in self.telas.values():
             t.carregar()
         return True
+
+    def proximo_papel(self, tela=""):
+        """A imagem seguinte da pasta escolhida; sem pasta, as da pessoa e depois as do sistema. No fim, volta à primeira."""
+        if self.slides.adiantar():
+            return
+        atual = self.papel.escolhas.get(tela) or self.papel.escolhas.get("") or self.papel.de(tela)
+        self.vez_papel = vez = getattr(self, "vez_papel", 0) + 1
+        def buscar():
+            pasta = papeis.ler()[0]
+            itens = (papeis.imagens(pasta) if pasta else []) or papeis.pessoais() + [p for p in sorted(glob.glob("/usr/share/wallpapers/*")) if arquivo_de(p)]
+            n = next((k for k, i in enumerate(itens) if atual in (i, arquivo_de(i))), -1)
+            boa = next((i for i in itens[n + 1:] + itens[:max(n, 0)] if GdkPixbuf.Pixbuf.get_file_info(arquivo_de(i))[0]), "")
+            def aplicar():
+                if vez == self.vez_papel and boa:
+                    self.trocar_papel(boa, tela, automatico=True)
+                return False
+            GLib.idle_add(aplicar)
+        threading.Thread(target=buscar, daemon=True).start()
 
     # ---- compositor: a área que a barra e a dock deixam livre, e o nome das telas ----
     def compositor(self):
@@ -1043,6 +1068,34 @@ class Tela(Gtk.Window):
         return True
 
     # ---- menus ----
+    def livre(self, px, largura):
+        """A área sem a dock e a Ilha. Dock que se esconde não reserva espaço: o compositor diz onde ela está agora."""
+        x, y, l, a = self.area()
+        g, nome = self.monitor.get_geometry(), self.nome()
+        esq = max(x, min(px, x + l - largura))
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(0.3)
+                s.connect(os.environ.get("UMBRIEL_SOCKET", ""))
+                s.sendall(b'{"cmd":"layers"}\n')
+                dados = b""
+                while not dados.endswith(b"\n"):
+                    pedaco = s.recv(65536)
+                    if not pedaco:
+                        break
+                    dados += pedaco
+            for c in json.loads(dados)["ok"]:
+                if not c["mapped"] or c["layer"] not in ("top", "overlay") or c["output"] != nome or c["exclusive_zone"] > 0:
+                    continue
+                cx, cy = c["x"] - (g.x if c["x"] >= g.x else 0), c["y"] - (g.y if c["y"] >= g.y else 0)
+                # Só uma faixa encostada embaixo e no caminho do menu. Uma camada grande é uma janela aberta, não a dock.
+                if cy + c["h"] >= g.height - 24 and c["h"] < g.height / 3 and cx < esq + largura and cx + c["w"] > esq:
+                    if not self.mesa.margens.get(self.lugar(), [0, 0])[1]:
+                        a = min(a, cy - FOLGA - y)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print("mesa: dock:", e, file=sys.stderr)
+        return x, y, l, a
+
     def menu(self, ev):
         itens = self.marcados()
         self.aberto = Gtk.Menu()
@@ -1050,13 +1103,16 @@ class Tela(Gtk.Window):
         self.aberto.attach_to_widget(self, None)
         self.aberto.show_all()
         if ev:
-            self.aberto.popup_at_pointer(ev)
+            px, py = ev.x, ev.y
         else:
-            casa = next((c for c, i in self.casas.items() if i.nome in self.mesa.escolhidos), (0, 0))
-            r = Gdk.Rectangle()
-            r.x, r.y = (int(v) + 40 for v in self.canto(casa))
-            r.width = r.height = 1
-            self.aberto.popup_at_rect(self.get_window(), r, Gdk.Gravity.SOUTH_EAST, Gdk.Gravity.NORTH_WEST, None)
+            px, py = (v + 40 for v in self.canto(next((c for c, i in self.casas.items() if i.nome in self.mesa.escolhidos), (0, 0))))
+        # A dock e a Ilha ficam por cima da área de trabalho: o menu abre inteiro no espaço que elas deixam.
+        t = self.aberto.get_preferred_size()[1]
+        x, y, l, a = self.livre(px, t.width)
+        r = Gdk.Rectangle()
+        r.x, r.y = int(max(x, min(px, x + l - t.width))), int(max(y, min(py, y + a - t.height)))
+        r.width = r.height = 1
+        self.aberto.popup_at_rect(self.get_window(), r, Gdk.Gravity.NORTH_WEST, Gdk.Gravity.NORTH_WEST, ev)
 
     @staticmethod
     def por(menu, nome, f=None, ligado=True, icone="", tecla="", marca=None):
@@ -1075,7 +1131,7 @@ class Tela(Gtk.Window):
     @staticmethod
     def esvaziar():
         d = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE, text="Esvaziar a lixeira?", secondary_text="Tudo o que está nela é apagado e não volta.")
-        d.set_title("Lixeira")
+        V.dialogo(d, "Lixeira")
         d.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Esvaziar", Gtk.ResponseType.OK)
         d.set_default_response(Gtk.ResponseType.CANCEL)
         def foi(j, r):
@@ -1096,7 +1152,7 @@ class Tela(Gtk.Window):
         self.por(menu, "Abrir", lambda: [abrir(i.caminho) for i in itens[:10]], icone="document-open", tecla="Enter")
         if um and not um.pasta and um.tipo and not um.nome.endswith(".desktop"):
             sub = Gtk.Menu()
-            for app in Gio.AppInfo.get_recommended_for_type(um.tipo)[:12]:
+            for app in Gio.AppInfo.get_recommended_for_type(um.tipo)[:8]:
                 self.por(sub, app.get_display_name(), lambda app=app: self.abrir_com(app, um))
             if sub.get_children():
                 self.por(menu, "Abrir com", icone="document-open").set_submenu(sub)
@@ -1147,13 +1203,8 @@ class Tela(Gtk.Window):
         self.por(menu, "Abrir terminal aqui", self.terminal, pode, icone="utilities-terminal")
         self.por(menu, None)
         self.por(menu, "Papel de parede", self.papeis, icone="preferences-desktop-wallpaper")
-        try:
-            with open(MODO, encoding="utf-8") as f:
-                tile = f.read().strip() == "tile"
-        except OSError:
-            tile = False
-        self.por(menu, "Modo Tile", lambda: Gio.bus_get_sync(Gio.BusType.SESSION).call(
-            "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", GLib.Variant("(s)", ("Edit Tiles",)), None, Gio.DBusCallFlags.NONE, 3000, None, None), marca=tile)
+        self.por(menu, "Próximo papel de parede", lambda: m.proximo_papel(self.nome() if len(m.telas) > 1 else ""), icone="go-next")
+        self.por(menu, "Modo Tile…", lambda: painel("tile"), icone="view-grid")
         self.por(menu, None)
         self.por(menu, "Resolução da tela", lambda: painel("telas", "resolucao"), icone="video-display")
         self.por(menu, "Configurações", lambda: painel("tema"), icone="preferences-system")
@@ -1166,10 +1217,10 @@ class Tela(Gtk.Window):
         m.redesenhar()
 
     def terminal(self):
-        for c in (["gurim-terminal", "--nova-janela", "--pasta", self.mesa.pasta], ["konsole", "--workdir", self.mesa.pasta], ["x-terminal-emulator"]):
-            if shutil.which(c[0]):
-                return subprocess.Popen(c, cwd=self.mesa.pasta, start_new_session=True)
-        return erro(None, "Nenhum terminal instalado.")
+        try:
+            return subprocess.Popen(["/usr/lib/gurim-desktop/comandos/terminal"], cwd=self.mesa.pasta, start_new_session=True)
+        except OSError as e:
+            return erro(None, f"Não consegui abrir o terminal padrão: {e.strerror or e}")
 
     def tentar(self, f, *a):
         try:
@@ -1285,10 +1336,10 @@ class Tela(Gtk.Window):
 
     # ---- escolher o papel de parede ----
     def papeis(self):
-        achados = [(os.path.basename(p).replace("Gurim-", ""), p) for p in sorted(glob.glob("/usr/share/wallpapers/*/"[:-1])) if arquivo_de(p)]
-        minhas = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or ""
-        for pasta in sorted(glob.glob(os.path.join(glob.escape(minhas), "*allpaper*"))) if minhas else []:
-            achados = [(os.path.splitext(os.path.basename(f))[0], f) for f in sorted(glob.glob(os.path.join(glob.escape(pasta), "*"))) if f.lower().endswith(IMAGENS)] + achados
+        def galeria():
+            pacotes = [(os.path.basename(p).replace("Gurim-", ""), p) for p in sorted(glob.glob("/usr/share/wallpapers/*")) if arquivo_de(p)]
+            fotos = [(os.path.splitext(os.path.basename(f))[0], f) for f in papeis.pessoais()]
+            return fotos + pacotes
         tela = self.nome() if len(self.mesa.telas) > 1 else ""
         def usar(caminho):
             if not self.mesa.trocar_papel(caminho, tela):
@@ -1321,7 +1372,9 @@ class Tela(Gtk.Window):
             d.connect("response", lambda q, r: usar(q.get_filename()) if r == Gtk.ResponseType.ACCEPT and q.get_filename() else None)
             self.escolhedor = d
             d.show()
-        Grade("Papel de parede", 4, 3, cartao, extra=("Escolher outra imagem", outra)).encher(achados)
+        grade = Grade("Papel de parede", 4, 3, cartao, extra=("Escolher outra imagem", outra))
+        grade.get_child().pack_start(papeis.controles(grade, lambda: grade.encher(galeria())), False, False, 0)
+        grade.encher(galeria())
 
 
 def avisar_systemd():

@@ -2490,6 +2490,23 @@ index 19b506a..ff15eb5 100644
      if (m_ipc != nullptr) {
        m_ipc->notifyWindowsChanged();
      }
+diff --git a/src/view/floating.h b/src/view/floating.h
+index b0ce9b6..3a6ef12 100644
+--- a/src/view/floating.h
++++ b/src/view/floating.h
+@@ -171,9 +171,10 @@ namespace umbriel {
+   // Center a window of the given size in `usable`. Floats keep their own size,
+   // so this only ever moves them.
+   constexpr FloatingPoint centeredOrigin(const wlr_box& usable, int width, int height) {
++    // Gurim: maior que a área útil, começa no canto dela. Metade de fora esconderia os botões debaixo da barra.
+     return {
+-        .x = usable.x + (usable.width - width) / 2,
+-        .y = usable.y + (usable.height - height) / 2,
++        .x = usable.x + (usable.width > width ? (usable.width - width) / 2 : 0),
++        .y = usable.y + (usable.height > height ? (usable.height - height) / 2 : 0),
+     };
+   }
+ 
 diff --git a/src/view/view.cpp b/src/view/view.cpp
 index c62ead1..44a6819 100644
 --- a/src/view/view.cpp
@@ -2522,7 +2539,7 @@ index c62ead1..44a6819 100644
      if (!withKeyboard) {
        return;
 diff --git a/src/view/view.h b/src/view/view.h
-index 73db591..f76801c 100644
+index 73db591..3b03339 100644
 --- a/src/view/view.h
 +++ b/src/view/view.h
 @@ -116,6 +116,10 @@ namespace umbriel {
@@ -2545,7 +2562,16 @@ index 73db591..f76801c 100644
      // A tile under the workspace's covering tile in Dwindle or Master. It stays drawn underneath, but IPC reports it
      // not visible and overview keyboard navigation skips it.
      void setLayoutCovered(bool covered);
-@@ -676,6 +682,11 @@ namespace umbriel {
+@@ -418,6 +424,8 @@ namespace umbriel {
+     void setDragPosition(int x, int y, bool updateTarget);
+     // Keep at least clamp(size / 4, 10, 75) pixels per axis on-screen.
+     void clampFloatingPosition();
++    // Gurim: a barra que aparece depois da janela não pode cobrir os botões dela.
++    void clampFloatingUnderNewPanel();
+     // keepTitleBarReachable of clampFloatingOrigin for this frame: the origin a floating placement must land at so
+     // the window stays grabbable inside `usable`. Restores computed from remembered fractions go through here.
+     FloatingPoint grabbableOrigin(FloatingPoint origin, const wlr_box& usable) const;
+@@ -676,6 +684,11 @@ namespace umbriel {
      static void onDialogSetModal(wl_listener* listener, void* data);
      static void onDialogDestroy(wl_listener* listener, void* data);
      static void onSetTitle(wl_listener* listener, void* data);
@@ -2557,7 +2583,7 @@ index 73db591..f76801c 100644
      static void onSetAppId(wl_listener* listener, void* data);
      static void onForeignActivate(wl_listener* listener, void* data);
      static void onForeignClose(wl_listener* listener, void* data);
-@@ -816,7 +827,12 @@ namespace umbriel {
+@@ -816,7 +829,12 @@ namespace umbriel {
      }
      // A minimize or restore fade also insets a floating window: its presented box collapses toward the bottom center of
      // its usable area while its layout position stays where it rests.
@@ -2571,7 +2597,7 @@ index 73db591..f76801c 100644
      // `box` with that inset applied, else `box` itself. Both extents are at least 1.
      wlr_fbox openingInsetBox(const wlr_fbox& box) const;
      // The output box a fullscreen view rests in, carrying the scrolling column offset its workspace applies.
-@@ -1166,6 +1182,8 @@ namespace umbriel {
+@@ -1166,6 +1184,8 @@ namespace umbriel {
      bool m_layoutCovered = false;
      bool m_minimized = false;
      uint64_t m_minimizeSerial = 0;
@@ -2580,7 +2606,7 @@ index 73db591..f76801c 100644
      ViewEffects m_effects;
      ViewPresentation m_presentation;
      PositionPixelAlignment m_positionAlignmentX;
-@@ -1245,6 +1263,11 @@ namespace umbriel {
+@@ -1245,6 +1265,11 @@ namespace umbriel {
      bool m_consumeRestoredMaximizeRequest = false;
      wl_event_source* m_acceptClientMaximizeIdle = nullptr;
      wl_event_source* m_effectSelectionIdle = nullptr;
@@ -2592,7 +2618,7 @@ index 73db591..f76801c 100644
      // Configure serial whose acknowledgement opens the gate when one was outstanding after the map dispatch.
      std::optional<uint32_t> m_acceptClientMaximizeSerial;
      // False until the first setPosition/animateTo places the node; the initial
-@@ -1271,6 +1294,8 @@ namespace umbriel {
+@@ -1271,6 +1296,8 @@ namespace umbriel {
      int m_openingSlide = 0;
      // m_fade is driving a minimize or its restore rather than an opening.
      bool m_minimizeFade = false;
@@ -2754,6 +2780,48 @@ index a888339..ba0cf0b 100644
        if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
          overview->onViewPresentationChanged(this);
        }
+diff --git a/src/view/view_floating.cpp b/src/view/view_floating.cpp
+index 9d280b5..745bbc6 100644
+--- a/src/view/view_floating.cpp
++++ b/src/view/view_floating.cpp
+@@ -174,6 +174,25 @@ namespace umbriel {
+     }
+   }
+ 
++  void View::clampFloatingUnderNewPanel() {
++    clampFloatingPosition();
++    if (m_tiled || !m_mapped || attached() || scheduledFullscreen() || scheduledMaximized() || sizeGrabActive()
++        || passiveXwaylandUtility()) {
++      return;
++    }
++    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
++      return;
++    }
++    const wlr_box usable = floatingUsableArea();
++    const int top = usable.y + titleBarHeight();
++    const int x = layoutTargetX();
++    const int y = layoutTargetY();
++    if (usable.width > 0 && usable.height > 0 && y < top && y + geometryBox().height > usable.y) {
++      animateTo(x, top);
++      m_floating.rememberPositionFraction({x, top}, usable);
++    }
++  }
++
+   void View::clampFloatingPositionForSize(int width, int height) {
+     const FloatingPoint origin{.x = layoutTargetX(), .y = layoutTargetY()};
+     if (const auto clamped = floatingClampTarget(origin, width, height, true)) {
+@@ -354,8 +373,9 @@ namespace umbriel {
+         origin.y = usable.y + (usable.height - height) / 2 + position->y;
+         break;
+       case WindowPositionAnchor::Center:
+-        origin.x = usable.x + (usable.width - width) / 2 + position->x;
+-        origin.y = usable.y + (usable.height - height) / 2 + position->y;
++        // Gurim: a janela maior que a área útil começa no canto dela, com os botões à vista.
++        origin.x = usable.x + std::max(0, (usable.width - width) / 2) + position->x;
++        origin.y = usable.y + std::max(0, (usable.height - height) / 2) + position->y;
+         break;
+       }
+       origin = clampFloatingOrigin(origin, {.x = 0, .y = 0, .width = width, .height = height}, usable);
 diff --git a/src/view/view_lifecycle.cpp b/src/view/view_lifecycle.cpp
 index 7079200..5036602 100644
 --- a/src/view/view_lifecycle.cpp
@@ -2909,6 +2977,19 @@ index dd9f6e3..0bf41ab 100644
      if (!minimized || m_workspace == nullptr) {
        return;
      }
+diff --git a/src/workspace/workspace.cpp b/src/workspace/workspace.cpp
+index 7543049..3bc5c14 100644
+--- a/src/workspace/workspace.cpp
++++ b/src/workspace/workspace.cpp
+@@ -1773,7 +1773,7 @@ namespace umbriel {
+       if (m_layout->columnOf(view) < 0) {
+         // Floating (non-fullscreen): clip + enable against the home output.
+         if (usableChanged) {
+-          view->clampFloatingPosition();
++          view->clampFloatingUnderNewPanel();
+         }
+         syncViewPresentation(view);
+       }
 diff --git a/src/xwayland/xwayland.cpp b/src/xwayland/xwayland.cpp
 index df043a8..31f6e26 100644
 --- a/src/xwayland/xwayland.cpp
@@ -2964,3 +3045,21 @@ index ce31f79..4928cbd 100644
      uint32_t m_netWmIcon = 0;
      // The XSETTINGS manager lives on the window manager's connection, so it neither keeps the lazy Xwayland running
      // nor outlives it. `m_xsettingsConnection` tells whether the window belongs to the current Xwayland.
+diff --git a/tests/unit/floating.cpp b/tests/unit/floating.cpp
+index 01a1cc1..d58743f 100644
+--- a/tests/unit/floating.cpp
++++ b/tests/unit/floating.cpp
+@@ -428,6 +428,13 @@ UMBRIEL_TEST(centeringHonoursAnOffsetUsableArea) {
+   CHECK_EQ(origin.y, 40 + 220);
+ }
+ 
++UMBRIEL_TEST(centeringKeepsAnOversizedWindowInsideTheTopLeft) {
++  const wlr_box usable{0, 28, 1360, 740};
++  const FloatingPoint origin = centeredOrigin(usable, 1080, 766);
++  CHECK_EQ(origin.x, 140);
++  CHECK_EQ(origin.y, 28);
++}
++
+ // Fraction sizing (window_rule.default_width / default_height on floats)
+ UMBRIEL_TEST(aFractionOfTheUsableAxisBecomesPixels) {
+   CHECK_EQ(floatingFractionSize(0.5, 1920), 960);

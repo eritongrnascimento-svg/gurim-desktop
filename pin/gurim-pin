@@ -1,7 +1,27 @@
 #!/usr/bin/python3 -I
-"""gurim-pin definir | apagar: PIN para entrar no Gurim e desbloquear a tela. O sudo continua pedindo a senha."""
-import getpass, subprocess, sys
+"""gurim-pin definir | apagar | estado: PIN para entrar no Gurim e desbloquear a tela. O sudo continua pedindo a senha."""
+import getpass, json, os, pwd, socket, subprocess, sys
 SERVICO = "/usr/lib/gurim-pin/gurim-pin-servico"
+ESTADOS = {
+    "sem": "Você não tem PIN. Para criar: gurim-pin definir",
+    "ligado": "O PIN está ligado.",
+    "espera": "O PIN está em espera por causa de erros seguidos. Tente de novo em até 15 minutos ou use a senha.",
+    "desligado": "O PIN foi desligado depois de muitos erros. Para religar, crie outro: gurim-pin definir",
+    "senha": "A sua senha mudou ou está travada, e o PIN parou de valer. Para religar, crie outro: gurim-pin definir",
+}
+
+
+def estado():
+    try:
+        s = socket.socket(socket.AF_UNIX)
+        s.settimeout(5)
+        s.connect("/run/gurim-pin.sock")
+        s.sendall(json.dumps({"acao": "estado", "usuario": pwd.getpwuid(os.getuid()).pw_name}).encode() + b"\n")
+        return ESTADOS[s.recv(32).decode().strip()]
+    except (OSError, KeyError, UnicodeDecodeError):
+        sys.exit("Não consegui conferir o PIN agora.")
+
+
 acao = sys.argv[1] if len(sys.argv) == 2 else ""
 if acao == "definir":
     pin = getpass.getpass("Novo PIN (4 a 12 números): ")
@@ -11,7 +31,10 @@ if acao == "definir":
     r = subprocess.run(["pkexec", SERVICO, "--definir"], input=pin + "\n", text=True).returncode
 elif acao == "apagar":
     r = subprocess.run(["pkexec", SERVICO, "--apagar"]).returncode
+elif acao == "estado":
+    print(estado())
+    sys.exit(0)
 else:
-    sys.exit("uso: gurim-pin definir | gurim-pin apagar")
+    sys.exit("uso: gurim-pin definir | gurim-pin apagar | gurim-pin estado")
 print("Pronto." if r == 0 else "Nada mudou.")
 sys.exit(r)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gera dist/gurim-pin_VERSAO_all.deb. Não compila nada.
+# Gera dist/gurim-login_VERSAO_all.deb. Não compila nada.
 set -euo pipefail
 umask 022
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -10,7 +10,8 @@ SOURCE_DATE_EPOCH=$(date -d "$(sed -n 's/^ -- .*>  //p' empacotamento/changelog 
 mkdir -p ../dist; p=$(mktemp -d "../dist/.$nome.XXXXXX"); trap 'rm -rf -- "$p"' EXIT
 install -Dm644 empacotamento/copyright "$p/usr/share/doc/$nome/copyright"
 gzip -9n -c empacotamento/changelog > "$p/usr/share/doc/$nome/changelog.gz"
-install -Dm755 gurim-login "$p/usr/bin/gurim-login"; install -d "$p/usr/share/sddm/themes/gurim-login"; cp -r tema/. "$p/usr/share/sddm/themes/gurim-login/"
+install -Dm755 gurim-login "$p/usr/bin/gurim-login"
+install -d "$p/usr/share/sddm/themes/gurim-login"; cp -r tema/. "$p/usr/share/sddm/themes/gurim-login/"
 ln -s /var/lib/gurim-login/theme.conf.user "$p/usr/share/sddm/themes/gurim-login/theme.conf.user"
 install -Dm755 -t "$p/usr/lib/gurim-login" gurim-login-tema gurim-login-servico gurim-login-imagem gurim-login-fundo gurim-login-prova gurim-manutencao
 install -Dm644 -t "$p/usr/share/wayland-sessions" zz-gurim-manutencao.desktop

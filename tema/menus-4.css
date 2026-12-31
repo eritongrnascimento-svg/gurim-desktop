@@ -3,3 +3,12 @@ popover.menu > contents { background-color: mix(@theme_bg_color, @theme_base_col
 popover.menu modelbutton { min-height: 24px; padding: 3px 9px; border-radius: 4px; }
 popover.menu modelbutton:hover, popover.menu modelbutton:selected { background-color: alpha(@theme_fg_color, 0.13); color: @theme_fg_color; box-shadow: inset 2px 0 @theme_selected_bg_color; }
 popover.menu separator { background-color: alpha(@theme_fg_color, 0.10); min-height: 1px; margin: 5px 4px; }
+
+windowcontrols button.close, headerbar button.close, window.gf button.jan { border-radius: 999px; }
+
+/* A barra da aplicação acompanha a superfície dos diálogos GTK. */
+window.csd:not(.maximized):not(.fullscreen):not(.tiled):not(.popup):not(.gurim-janela):not(.gf) { border-radius: 14px; }
+window.csd:not(.maximized):not(.fullscreen):not(.tiled):not(.popup):not(.gurim-janela):not(.gf) headerbar,
+window.csd:not(.maximized):not(.fullscreen):not(.tiled):not(.popup):not(.gurim-janela):not(.gf) .titlebar {
+    background: @theme_bg_color; border: none; box-shadow: none; border-radius: 14px 14px 0 0;
+}

@@ -79,20 +79,35 @@ tema | Aparência | preferences-color | Tema e cores | Uma escolha só. Vale par
 - acabamento | view-reveal | Acabamento | Na Ilha, no painel e nos apps do Gurim | vidro translúcido fosco opaco transparência desfoque
 - vidro_mostra | view-paged | O vidro mostra | Atrás de cada janela | desfoque blur fundo papel de parede janelas atrás transparência
 - destaque | color-select | Cor de destaque | | cor botão neon borda
+- ponteiro | input-mouse | Ponteiro do mouse | Passe o mouse para ver o carregamento | cursor seta mouse bico passarinho windows mac tema
 - t_letra | preferences-desktop-font | Tamanho das letras | Nos apps do Gurim e GTK | fonte texto
 - restaurar | edit-undo | Refazer o tema do Gurim | Se a aparência ficar misturada | restaurar consertar
 papel | Aparência | preferences-desktop-wallpaper | Papel de parede | Imagem da área de trabalho, do bloqueio e do login. | wallpaper
 - galeria | image-x-generic | Imagens | | fundo foto wallpaper
+- slides | folder-open | Slideshow | Adicionar pasta de imagens | apresentação intervalo papel de parede
 - outra | folder-open | Escolher outra imagem | | arquivo foto fundo
 - login | system-users | Imagem da tela de login | Pede a sua senha | fundo login entrada sddm
 janelas | Aparência | focus-windows | Janelas | Como as janelas abrem, encaixam e se movem. | kwinoptions kwinrules kwindecoration kwineffects kwintabbox kwinscreenedges kwin_effects
-- organizar | view-grid | Modo | Tile põe as janelas lado a lado | tradicional tile mosaico lado
-- vao | view-paged | Vão no modo Tile | | espaço gap
-- borda | checkbox-checked | Borda neon no modo Tile | Na cor de destaque | cor contorno
+- organizar | view-grid | Modo Tile | Põe as janelas lado a lado | tradicional mosaico lado organizar
+- posicoes | window-new | Posições e grupos | Salve a posição de um app ou abra vários juntos | grupos salvar organizar posição
 - lado | view-dual | Lado dos botões | | fechar minimizar maximizar esquerda direita
 - foco | input-mouse | Ativar a janela | | passar mouse clicar foco
 - encaixe | view-dual | Encaixar ao arrastar para a borda | | metade snap zonas
 - opaca | view-conceal | Transparência ao arrastar | | opacidade
+tile | Aparência | view-grid | Modo Tile | As janelas se arrumam sozinhas, lado a lado. | kwin_tiling
+- t_ligar | view-grid | Usar o modo Tile | | ligar desligar tradicional mosaico lado a lado
+- t_arranjo | view-dual | Como as janelas se arrumam | | arranjo dividir principal pilha colunas layout
+- t_ponteiro | input-mouse | Nova janela do lado do ponteiro | | mouse divisão
+- t_manter | view-dual | Manter as divisões como estão | Não rearruma ao fechar uma janela | direção
+- t_tamanho | zoom-fit-best | Tamanho da principal | | largura
+- t_lado | view-dual | Lado da principal | | esquerda direita meio
+- t_coluna | view-dual | Largura da coluna | Nas próximas janelas | tamanho rolar
+- t_centro | format-justify-center | Centralizar a janela em uso | | coluna meio
+- t_botoes | window-close | Botões da janela | Só na barra do sistema | fechar minimizar maximizar botão
+- t_soltas | window-new | Abrir soltas | Calculadora, avisos e vídeo flutuante | flutuante janela solta pip
+- vao | view-paged | Vão entre as janelas | | espaço gap
+- borda | checkbox-checked | Borda na janela em uso | Na cor de destaque | cor contorno neon
+- t_atalhos | input-keyboard | Atalhos no Tile | | teclado setas mover soltar
 animacoes | Aparência | media-playback-start | Animações | Como as janelas abrem, fecham e vão para a dock. | kwineffects kwin_animations
 - an_abrir | window-new | Ao abrir | | animação janela zoom
 - an_fechar | window-close | Ao fechar | | animação janela

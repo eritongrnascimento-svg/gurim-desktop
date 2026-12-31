@@ -11,7 +11,7 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
-VERSAO=0.1.0-beta1
+VERSAO=0.1.0-beta2.7
 REPO=https://github.com/eritongrnascimento-svg/gurim-desktop
 ORIGEM=$REPO/releases/download/v$VERSAO
 DEB=${VERSAO/-/\~}
@@ -88,7 +88,7 @@ instalar() {
   d=$(mktemp -d); mkdir -m 700 "$d/gpg"
   # shellcheck disable=SC2064
   trap "rm -rf -- '$d'" EXIT
-  diz "Baixando o Gurim Desktop $VERSAO (cerca de 3 MB)..."
+  diz "Baixando o Gurim Desktop $VERSAO (cerca de 6 MB)..."
   for a in SHA256SUMS SHA256SUMS.asc "${ARQUIVOS[@]}"; do
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 20 --max-time 600 --max-filesize 100000000 -o "$d/$a" "$ORIGEM/$a" \
       || para "não consegui baixar $a. Confira a internet e tente de novo."
@@ -100,7 +100,7 @@ instalar() {
     if [ -n "$v" ] && dpkg --compare-versions "$v" gt "$DEB"; then para "o $p instalado ($v) é mais novo do que esta beta."; fi
   done
   diz "" "O que vai acontecer:" "  - instalar o Gurim Desktop, a tela de login e o PIN (o PIN só liga se você criar um)"
-  [ "$login" = 0 ] || diz "  - ligar a tela de login do Gurim, com a sessão Manutenção e a volta automática"
+  [ "$login" = 0 ] || diz "  - ligar a tela de login do Gurim, com o seletor de sessões da Beta 1"
   diz "  - o Plasma continua instalado: você escolhe a sessão ao entrar" "" "É uma versão beta. Guarde uma cópia do que for importante."
   pergunta
   sudo -v || para "sem a senha de administrador não dá para instalar."
@@ -131,7 +131,7 @@ Pronto: Gurim Desktop $VERSAO instalado.
 Se algo der errado:
   - para usar o Plasma, escolha a sessão dele na tela de login
   - a sessão "Manutenção" volta ao login antigo, abre o terminal ou reinicia
-  - se ninguém conseguir entrar pela tela nova, a de antes volta sozinha ao reiniciar
+  - se ninguém conseguir entrar pela tela nova, reinicie: a de antes volta sozinha
   - para desfazer só o login: sudo gurim-login voltar
   - para remover tudo: bash instalar.sh --remover
 
@@ -158,8 +158,15 @@ principal() {
   grep -qx 'ID=gurim' /etc/os-release || para "esta beta é só para o Gurim OS."
   [ "$(dpkg --print-architecture)" = amd64 ] || para "esta beta é só para PCs de 64 bits (amd64)."
   for x in curl gpg gpgv sha256sum; do command -v "$x" > /dev/null || para "falta o programa $x."; done
-  if [ "$login" = 1 ] && [ "$(basename "$(readlink -f /etc/systemd/system/display-manager.service)")" != sddm.service ]; then
-    para "a tela de login deste PC não é o SDDM. Para instalar sem trocar a tela: bash instalar.sh --sem-login"
+  if [ "$login" = 1 ] && [ -e /etc/systemd/system/display-manager.service ] && [ ! -L /etc/systemd/system/display-manager.service ]; then
+    para "este PC usa uma unidade de entrada personalizada. Para instalar sem trocar a tela: bash instalar.sh --sem-login"
+  fi
+  # O tema só vale no SDDM. A gurim-entrada foi um teste da beta 2: o pacote do login a troca de volta pelo SDDM.
+  if [ "$login" = 1 ] && [ -L /etc/systemd/system/display-manager.service ]; then
+    case $(basename "$(readlink /etc/systemd/system/display-manager.service)") in
+      sddm.service|gurim-entrada.service) ;;
+      *) para "a tela de login deste PC não é o SDDM. Para instalar sem trocar a tela: bash instalar.sh --sem-login" ;;
+    esac
   fi
   [ "$(df --output=avail -k /usr | tail -1)" -gt 500000 ] || para "falta espaço: libere ao menos 500 MB."
   instalar

@@ -15,9 +15,13 @@ except Exception:  # sem ela o painel ainda abre, com fundo de uma cor só
     AP = None
 
 CSS = """
-dialog, messagedialog, window.dialog, window.dm-dialogo { background: @m_opaco; background-image: none; color: @m_texto; }
-dialog .dialog-vbox, messagedialog .dialog-vbox, window.dialog .dialog-vbox, window.dm-dialogo > box, window.dm-dialogo .dialog-action-area { background: none; }
-messagedialog .titlebar, messagedialog headerbar, window.dm-dialogo headerbar { background: @m_opaco; background-image: none; border: none; border-bottom: 1px solid @m_linha; box-shadow: none; min-height: 40px; padding: 0 12px; }
+/* O GTK chama a caixa de "dialog" ou "messagedialog", nunca de "window": por isso as regras usam só a classe. A barra e o corpo têm de ser opacos
+   e da mesma cor. A caixa avisa ao compositor que é opaca, e uma barra translúcida saía com outro tom e com defeito nos cantos. */
+dialog, messagedialog, window.dialog, .dm-dialogo { background-color: @m_opaco; background-image: none; color: @m_texto; }
+dialog .dialog-vbox, messagedialog .dialog-vbox, window.dialog .dialog-vbox, .dm-dialogo > box, .dm-dialogo .dialog-action-area { background: none; }
+dialog.csd .titlebar, dialog.csd headerbar, messagedialog.csd .titlebar, messagedialog.csd headerbar, .dm-dialogo.csd .titlebar, .dm-dialogo.csd headerbar {
+    background-color: @m_opaco; background-image: none; border: none; box-shadow: none; min-height: 48px; padding: 0 12px;
+}
 window.popup, window.popup decoration { background: transparent; box-shadow: none; border-radius: 8px; }
 menu, .menu, .context-menu { background-color: @dm_menu; background-image: none; color: @m_texto; border: 1px solid @m_linha2; border-radius: 8px; padding: 6px; }
 menu menuitem { min-height: 24px; min-width: 190px; padding: 3px 9px; margin: 0; border: none; border-radius: 4px; background: none; color: @m_texto; text-shadow: none; box-shadow: none; }
@@ -75,9 +79,11 @@ def ligar(css=""):
         Gtk.StyleContext.add_provider_for_screen(tela, p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
-def dialogo(d):
+def dialogo(d, titulo=None):
     """A barra e as cores do Gurim numa caixa de perguntas, com os botões do mesmo lado das outras janelas."""
     barra = Gtk.HeaderBar(show_close_button=True)
+    if titulo:
+        d.set_title(titulo)
     r = Gtk.Label(label=d.get_title())
     r.get_style_context().add_class("dm-titulo-janela")
     barra.set_custom_title(r)

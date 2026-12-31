@@ -4,7 +4,8 @@
 [ -n "$PAM_KWALLET5_LOGIN" ] && [ -S "$PAM_KWALLET5_LOGIN" ] || exit 0
 /usr/share/libpam-kwallet-common/pam_kwallet_init
 n=0
-until busctl --user status org.kde.kwalletd6 >/dev/null 2>&1; do
+# Desde o KDE Frameworks 6.18 quem recebe a senha é o ksecretd. O kwalletd6 só aparece quando algum app pede.
+until busctl --user status org.kde.ksecretd >/dev/null 2>&1 || busctl --user status org.kde.kwalletd6 >/dev/null 2>&1; do
   n=$((n + 1)); [ $n -lt 80 ] || { echo "gurim-desktop: a carteira não respondeu em 8 s" >&2; exit 0; }
   sleep 0.1
 done

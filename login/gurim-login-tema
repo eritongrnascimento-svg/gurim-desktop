@@ -2,10 +2,20 @@
 """Conta à tela de entrada se o tema da pessoa é claro ou escuro. Roda como a própria pessoa e envia só essa palavra."""
 import configparser, os, socket, sys
 
-CORES = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kdeglobals")
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+CORES = os.path.join(CONFIG, "kdeglobals")
 
 
 def tema():
+    # Quando a pessoa escolheu uma cor no Gurim, a paleta de outra sessão
+    # pode estar desatualizada. Em modo automático seguimos a paleta efetiva.
+    try:
+        with open(os.path.join(CONFIG, "gurim", "tema"), encoding="utf-8") as f:
+            escolha = f.read(32).strip()
+        if escolha in ("claro", "escuro"):
+            return escolha
+    except (OSError, UnicodeError):
+        pass
     c = configparser.RawConfigParser(strict=False, delimiters=("=",))
     try:
         with open(CORES, encoding="utf-8", errors="replace") as f:

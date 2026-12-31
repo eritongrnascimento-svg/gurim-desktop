@@ -1,3 +1,67 @@
+gurim-desktop (0.1.0~beta2.7) resolute; urgency=medium
+
+  * Grava e transmite a tela com até 60 imagens diferentes por segundo no OBS.
+    A sessão usa o próprio portal de captura (xdg-desktop-portal-wlr 0.9.0).
+  * Devolve o visual do Gurim à janela Posições e grupos.
+  * Dez ponteiros de mouse em Tema e cores, feitos pelo Gurim, ao lado do que já existia. Um deles é o bico do gurim, que voa no carregamento.
+  * O botão "Voltar ao padrão" das Configurações voltou a funcionar em todas as páginas.
+  * A entrada na sessão não espera mais 8 segundos à toa pela carteira de senhas.
+  * Janela maior que a tela abre com os botões à vista, e não debaixo da barra.
+  * A tela de bloqueio não depende mais de outro serviço: se ele cair, ainda dá para digitar a senha.
+  * A barra de título dos apps que não têm a própria segue o tema claro ou escuro, e os botões seguem o lado padrão do sistema.
+  * Modo Tile com página própria nas Configurações: arranjo, botões da janela, atalhos e janelas soltas. Abrir a página não liga o modo.
+  * O menu da área de trabalho abre inteiro acima da dock e ganhou "Próximo papel de parede".
+  * Caixas de diálogo com a barra e o corpo opacos e da mesma cor, sem defeito nos cantos.
+  * Kdenlive e outros apps do KDE abrem e salvam pelo Gurim Files, quando ele é o gerenciador padrão. O OBS em Flatpak também.
+
+ -- Gurim OS <contato@gurimos.cloud>  Thu, 31 Dec 2026 09:00:00 +0000
+
+gurim-desktop (0.1.0~beta2.6) resolute; urgency=medium
+
+  * Ajusta o tamanho das prévias para manter os botões de papel de parede visíveis.
+  * Compartilha a pasta de imagens e o slideshow entre as duas galerias.
+
+ -- Gurim OS <contato@gurimos.cloud>  Wed, 30 Dec 2026 23:30:00 +0000
+
+gurim-desktop (0.1.0~beta2.5) resolute; urgency=medium
+
+  * Exige a Ilha com a correção da Visão geral na dock.
+  * Fornece o ícone do Gurim Desktop para a ficha na loja.
+  * Evita que o histórico substitua uma cópia recente e ignora leituras atrasadas.
+  * Uniformiza as barras dos diálogos e os botões de janela.
+  * Abre os endereços do painel pelo aplicativo registrado.
+  * Aplica mudanças de acabamento na sessão e agrupa ajustes de animação.
+  * Adiciona a seleção de impressoras IPP no painel de configurações.
+
+ -- Gurim OS <contato@gurimos.cloud>  Wed, 30 Dec 2026 13:10:00 +0000
+
+gurim-desktop (0.1.0~beta2.4) resolute; urgency=high
+
+  * Integra o terminal padrão à sessão e arredonda os controles GTK.
+
+ -- Gurim OS <contato@gurimos.cloud>  Tue, 29 Dec 2026 17:15:26 +0000
+
+gurim-desktop (0.1.0~beta2.3) resolute; urgency=high
+
+  * Reserva Alt+Tab e Super durante a tela cheia, respeitando a trava do
+    teclado.
+  * Centraliza janelas no modo Tradicional e permite salvar posições e grupos.
+  * Abre as configurações da NVIDIA na página da GPU em Wayland.
+  * Exige DRM, libinput, sessão e renderização no wlroots e verifica a
+    biblioteca empacotada para impedir a regressão de entrada da beta 2.
+
+  * Seleciona explicitamente o portal WLR quando o Umbriel anuncia o desktop
+    como "umbriel", corrigindo a captura de tela pelo OBS na sessão Gurim.
+  * Mantém uma área de trabalho vazia de reserva para a navegação dinâmica.
+  * Faz o botão claro/escuro da Ilha atualizar a preferência observada pelo
+    portal,
+    sem chamar Plasma/KWin.
+  * Tira o atalho da Visão geral da grade de aplicativos e mantém o botão na
+    dock.
+  * Adiciona escolha do terminal padrão nas Configurações de Aplicativos.
+
+ -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 20:00:00 -0300
+
 gurim-desktop (0.1.0~beta1) resolute; urgency=medium
 
   * Primeira beta pública.
@@ -8,7 +72,8 @@ gurim-desktop (0.1.0~beta1) resolute; urgency=medium
     Print Screen, os Emojis, o Monitor e o Teclado.
   * O Gurim Emojis insere no app que estava aberto, e o que estava copiado
     volta depois.
-  * Gravar e compartilhar a tela funcionam, com uma janela para escolher a tela
+  * Gravar e compartilhar a tela funcionam, com uma janela para escolher a
+    tela
     ou a janela.
   * Abrir e salvar arquivos usa a janela do Gurim Files quando ele é o
     gerenciador padrão.

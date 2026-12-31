@@ -1,0 +1,25 @@
+#!/bin/sh
+# Terminal padrão de Configurações > Aplicativos. A preferência só seleciona uma opção conhecida.
+set -eu
+arquivo="${XDG_CONFIG_HOME:-$HOME/.config}/gurim-desktop/terminal"
+id=
+if [ -f "$arquivo" ] && [ -r "$arquivo" ]; then IFS= read -r id < "$arquivo" || true; fi
+for opcao in "$id" io.github.gurim.Terminal.desktop org.kde.konsole.desktop debian-xterm.desktop debian-uxterm.desktop; do
+    case "$opcao" in
+        io.github.gurim.Terminal.desktop)
+            [ -x /usr/bin/gurim-terminal ] || continue
+            exec /usr/bin/gurim-terminal --nova-janela --pasta "$PWD" "$@" ;;
+        org.kde.konsole.desktop)
+            [ -x /usr/bin/konsole ] || continue
+            exec /usr/bin/konsole --separate --workdir "$PWD" "$@" ;;
+        debian-xterm.desktop)
+            [ -x /usr/bin/xterm ] || continue
+            exec /usr/bin/xterm "$@" ;;
+        debian-uxterm.desktop)
+            [ -x /usr/bin/uxterm ] || continue
+            exec /usr/bin/uxterm "$@" ;;
+    esac
+done
+if [ -x /usr/bin/x-terminal-emulator ]; then exec /usr/bin/x-terminal-emulator "$@"; fi
+echo 'Nenhum terminal encontrado.' >&2
+exit 127

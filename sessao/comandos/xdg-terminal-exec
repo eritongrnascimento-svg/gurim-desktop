@@ -1,0 +1,9 @@
+#!/bin/sh
+# A preferência da sessão também vale para lançadores XDG.
+set -eu
+case "${1-}" in
+    --working-directory=*) cd -- "${1#*=}" || exit 1; shift ;;
+esac
+if [ "${1-}" = -- ]; then shift; fi
+if [ "$#" -gt 0 ]; then set -- -e "$@"; fi
+exec /usr/lib/gurim-desktop/comandos/terminal "$@"

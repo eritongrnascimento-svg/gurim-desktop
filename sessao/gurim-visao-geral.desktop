@@ -8,3 +8,4 @@ Exec=/usr/lib/gurim-desktop/visao-geral
 Icon=gurim-visao-geral
 Terminal=false
 StartupNotify=false
+NoDisplay=true

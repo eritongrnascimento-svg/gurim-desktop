@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=NVIDIA Settings
+Name[pt_BR]=Configurações da NVIDIA
+Comment=View GPU information and NVIDIA driver settings
+Comment[pt_BR]=Veja a placa de vídeo e os ajustes do driver NVIDIA
+TryExec=/usr/bin/nvidia-settings
+Exec=/usr/lib/gurim-desktop/comandos/nvidia-settings-gurim
+Icon=nvidia-settings
+Categories=Settings;HardwareSettings;
+StartupWMClass=nvidia-settings
+Terminal=false

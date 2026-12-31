@@ -1,0 +1,19 @@
+#!/bin/sh
+# Nome que a Ilha chama. O portal GTK observa o GSettings e a ponte e o login leem gurim/tema.
+set -eu
+case "${1:-}" in
+    BreezeDark|escuro) esquema=prefer-dark; tema=escuro; gtk=Breeze-Dark ;;
+    Breeze|BreezeLight|claro) esquema=prefer-light; tema=claro; gtk=Breeze ;;
+    *) printf 'Gurim Desktop: esquema de cores não suportado: %s\n' "${1:-}" >&2; exit 2 ;;
+esac
+umask 077
+pasta="${XDG_CONFIG_HOME:-$HOME/.config}/gurim"
+mkdir -p -- "$pasta"
+novo=$(mktemp -- "$pasta/.tema.XXXXXXXX")
+trap 'rm -f -- "$novo"' EXIT
+printf '%s\n' "$tema" > "$novo"
+if [ -d "/usr/share/themes/$gtk" ]; then
+    /usr/bin/gsettings set org.gnome.desktop.interface gtk-theme "$gtk"
+fi
+/usr/bin/gsettings set org.gnome.desktop.interface color-scheme "$esquema"
+mv -fT -- "$novo" "$pasta/tema"

@@ -4,3 +4,12 @@ menu, .menu, .context-menu { background-color: mix(@theme_bg_color, @theme_base_
 menu menuitem { min-height: 24px; padding: 3px 9px; margin: 0; border: none; border-radius: 4px; background: none; box-shadow: none; }
 menu menuitem:hover { background-color: alpha(@theme_fg_color, 0.13); background-image: none; color: @theme_fg_color; border: none; box-shadow: inset 2px 0 @theme_selected_bg_color; }
 menu separator { background-color: alpha(@theme_fg_color, 0.10); min-height: 1px; margin: 5px 4px; }
+
+headerbar button.titlebutton.close, headerbar button.close { border-radius: 999px; }
+
+/* A barra da aplicação acompanha a superfície dos diálogos GTK. */
+window.csd:not(.maximized):not(.fullscreen):not(.tiled):not(.popup):not(.gurim-janela):not(.gf) { border-radius: 14px; }
+window.csd:not(.maximized):not(.fullscreen):not(.tiled):not(.popup):not(.gurim-janela):not(.gf) headerbar,
+window.csd:not(.maximized):not(.fullscreen):not(.tiled):not(.popup):not(.gurim-janela):not(.gf) .titlebar {
+    background: @theme_bg_color; border: none; box-shadow: none; border-radius: 14px 14px 0 0;
+}
