@@ -1,0 +1,19 @@
+#!/usr/bin/python3 -I
+"""No lugar do aplicar: a mesma regra, numa raiz de mentira, e uma instalação encenada."""
+import os, sys, time
+F = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.path.insert(0, F)
+from gestor.ambientes import Recusa, Sistema
+s = Sistema(os.environ["GDM_RAIZ"]); q = os.environ.get("GDM_QUEBRA", ""); diz = lambda *c: print(*c, sep="\t", flush=True)
+time.sleep(.3)
+if q == "senha": sys.exit(126)
+if q == "caiu": os.kill(os.getpid(), 9)
+try:
+    if sys.argv[1] == "instalar":
+        diz("fase", "lista")
+        for n, p in enumerate(sys.argv[2:]):
+            diz("item", p, "instalando"); diz("andou", p, .5); time.sleep(float(os.environ.get("GDM_PASSO", ".05")))
+            if q == "rede" and n == 0: diz("item", p, "falhou", "Não consegui baixar. Confira a internet."); raise Recusa("O Gurim Desktop não foi instalado. Não consegui baixar. Confira a internet.")
+            diz("item", p, *(("falhou", "Não está no repositório deste PC.") if q == "um" and n == 3 else ("pronto",)))
+        diz("fim", 0)
+    else: getattr(s, {"padrao": "definir_padrao"}.get(sys.argv[1], sys.argv[1]))(sys.argv[2])
+except Recusa as e: diz("erro", e); sys.exit(4)

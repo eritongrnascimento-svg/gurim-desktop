@@ -1,0 +1,177 @@
+#!/usr/bin/python3 -IB
+"""A parte do Desktop Manager que roda como administrador, sempre pelo pkexec. Só aceita os pedidos e os nomes daqui.
+
+  aplicar ligar|desligar|padrao|desinstalar gde|plasma
+  aplicar instalar gde|plasma [app do Gurim...]
+  aplicar conferir     ao ligar o PC e quando um pacote muda uma sessão
+  aplicar soltar       ao remover o Desktop Manager
+Saída: linhas "tipo<TAB>valor<TAB>valor", que a janela lê. Uma falha não para as linhas seguintes se a janela fechar.
+"""
+import fcntl
+import os
+import pwd
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from gestor.ambientes import AMBIENTES, Recusa, Sistema, em_uso, outro, versao  # noqa: E402
+from gestor.apps import APPS  # noqa: E402
+
+AMB = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8", "DEBIAN_FRONTEND": "noninteractive", "HOME": "/root"}
+APT = ["/usr/bin/apt-get", "-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "-o", "DPkg::Lock::Timeout=120", "-o", "Acquire::Retries=2"]
+
+
+def diz(*c):
+    try:
+        print(*(str(x).replace("\t", " ").replace("\n", " ") for x in c), sep="\t", flush=True)
+    except OSError:  # a janela fechou: o trabalho continua
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+
+
+def apt(nome, *args):
+    """Roda o apt contando o andamento. Devolve (deu certo, texto)."""
+    texto = []
+    p = subprocess.Popen([*APT, "-o", "APT::Status-Fd=1", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=AMB)
+    for l in p.stdout:
+        texto = (texto + [l.strip()])[-200:]
+        m = re.match(r"(dl|pm)status:[^:]*:([\d.]+):", l)
+        if m:
+            diz("andou", nome, round(min(1, (float(m[2]) if m[1] == "dl" else 100 + float(m[2])) / 200), 3))
+    return p.wait() == 0, "\n".join(texto)
+
+
+def erro_do_apt(t):
+    for r, m in ((r"No space left|enough free space", "Falta espaço no disco."),
+                 (r"Could not get lock|Unable to acquire|is another process using", "Outro programa está instalando algo agora. Espere ele terminar."),
+                 (r"dpkg was interrupted", "Uma instalação anterior parou no meio. O Gurim Update conserta isso."),
+                 (r"--no-remove|remove was disabled|need to be removed", "Isso removeria outros programas. Para não apagar nada, parei."),
+                 (r"Unable to locate|no installation candidate", "Não está no repositório deste PC."),
+                 (r"unmet dependencies|held broken", "Não combina com a versão deste sistema."),
+                 (r"404|Hash Sum mismatch|unexpected size", "A lista de programas está velha. Tente de novo."),
+                 (r"resolv|Failed to fetch|Unable to fetch|Unable to connect|Could not connect|unreachable|timed out", "Não consegui baixar. Confira a internet.")):
+        if re.search(r, t, re.I):
+            return m
+    e = [l[3:] for l in t.split("\n") if l.startswith("E: ")]
+    return e[-1][:160] if e else "O instalador parou."
+
+
+def ligar_login():
+    """A tela de entrada do Gurim serve para as duas áreas. Só no SDDM, e só se ela ainda não foi ligada nem recusada."""
+    dm = os.path.basename(os.path.realpath("/etc/systemd/system/display-manager.service"))
+    if dm != "sddm.service" or os.path.exists("/etc/sddm.conf.d/zz-gurim-login.conf") or not os.access("/usr/bin/gurim-login", os.X_OK):
+        return
+    amb = dict(AMB)
+    try:
+        amb["SUDO_USER"] = pwd.getpwuid(int(os.environ.get("PKEXEC_UID", ""))).pw_name
+    except (ValueError, KeyError):
+        pass
+    if subprocess.run(["/usr/bin/gurim-login", "ativar"], env=amb, stdin=subprocess.DEVNULL, capture_output=True, check=False).returncode:
+        diz("aviso", "A tela de entrada do Gurim não ligou. A de antes continua.")
+
+
+def instalar(s, a, apps):
+    livre = os.statvfs("/usr")
+    if livre.f_bavail * livre.f_frsize < 600_000_000:
+        raise Recusa("Falta espaço no disco: libere ao menos 600 MB.")
+    novo = not s.funciona(a)
+    if novo or apps:
+        diz("fase", "lista")
+        if not apt("lista", "update")[0]:
+            diz("aviso", "Um repositório não respondeu. Continuo com a lista que já estava no PC.")
+    if novo:
+        diz("item", a, "instalando")
+        refazer = [p for p in AMBIENTES[a]["remover"] if versao(p)]  # instalado, mas com peças faltando
+        ok, t = apt(a, "--no-remove", *(["--reinstall"] if refazer else []), "install", "--", *AMBIENTES[a]["pacotes"])
+        if not ok or not s.funciona(a):
+            diz("item", a, "falhou", erro_do_apt(t))
+            raise Recusa(f"O {AMBIENTES[a]['nome']} não foi instalado. " + erro_do_apt(t))
+    diz("item", a, "pronto")
+    if a == "gde":
+        ligar_login()
+    s.definir_padrao(a)
+    falhas = 0
+    for p in apps:
+        if versao(p):
+            diz("item", p, "pronto")
+            continue
+        diz("item", p, "instalando")
+        ok, t = apt(p, "--no-remove", "install", "--", p)
+        diz("item", p, *(("pronto",) if ok else ("falhou", erro_do_apt(t))))
+        falhas += not ok
+    diz("fim", falhas)
+
+
+def desinstalar(s, a):
+    b = outro(a)
+    if not s.instalado(a):
+        raise Recusa(f"O {AMBIENTES[a]['nome']} não está instalado.")
+    if em_uso(a):
+        raise Recusa(f"O {AMBIENTES[a]['nome']} está aberto agora. Entre pelo {AMBIENTES[b]['nome']} e tente de novo.")
+    if not s.funciona(b):
+        raise Recusa(f"O {AMBIENTES[b]['nome']} não está pronto para entrar. Desinstalar agora deixaria o PC sem área de trabalho.")
+    alvo = [p for p in AMBIENTES[a]["remover"] if versao(p)]
+    r = subprocess.run([*APT, "-s", "remove", "--", *alvo], env=AMB, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", check=False)
+    sai = re.findall(r"^Remv (\S+)", r.stdout, re.M)
+    if r.returncode or not sai:
+        raise Recusa(erro_do_apt(r.stdout + r.stderr))
+    demais = [p for p in sai if not re.match(AMBIENTES[a]["podem_sair"], p.split(":")[0])]
+    if demais or re.search(r"^Inst ", r.stdout, re.M):
+        raise Recusa("Outros programas sairiam junto: " + ", ".join(demais[:6]) + ". Para não apagar nada, parei.")
+    s.definir_padrao(b)  # antes de remover: se faltar luz no meio, a entrada certa já está marcada
+    diz("item", a, "removendo")
+    ok, t = apt(a, "--no-auto-remove", "remove", "--", *alvo)
+    s.conferir()
+    if not ok:
+        raise Recusa("Não terminou. " + erro_do_apt(t))
+    diz("item", a, "removido")
+
+
+def main(args):
+    if os.geteuid() != 0:
+        sys.exit("precisa ser administrador")
+    pedido, resto = (args[0] if args else ""), args[1:]
+    s = Sistema()
+    if pedido in ("conferir", "soltar") and not resto:
+        pass
+    elif pedido in ("ligar", "desligar", "padrao", "desinstalar") and len(resto) == 1 and resto[0] in AMBIENTES:
+        pass
+    elif pedido == "instalar" and resto and resto[0] in AMBIENTES and all(x in APPS for x in resto[1:]):
+        pass
+    else:
+        sys.exit("pedido desconhecido")
+    os.umask(0o022)
+    trava = os.open("/run/gurim-desktop-manager.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        if pedido == "conferir":  # o dono da trava confere no fim
+            return 0
+        diz("erro", "O Desktop Manager já está fazendo outra mudança. Espere ela terminar.")
+        return 3
+    try:
+        if pedido == "instalar":
+            instalar(s, resto[0], list(dict.fromkeys(resto[1:])))
+        elif pedido == "desinstalar":
+            desinstalar(s, resto[0])
+        elif pedido == "padrao":
+            s.definir_padrao(resto[0])
+        elif pedido == "conferir":
+            for x in s.conferir():
+                diz("feito", x)
+        else:
+            getattr(s, pedido)(*resto)
+    except Recusa as e:
+        diz("erro", e)
+        return 4
+    except OSError as e:
+        diz("erro", f"Não consegui gravar a mudança: {e.strerror}.")
+        return 5
+    return 0
+
+
+if __name__ == "__main__":
+    import signal
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+    sys.exit(main(sys.argv[1:]))

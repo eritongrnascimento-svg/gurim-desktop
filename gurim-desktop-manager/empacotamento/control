@@ -1,0 +1,13 @@
+Package: gurim-desktop-manager
+Version: 0.1.0~alfa1
+Section: admin
+Priority: optional
+Architecture: all
+Depends: apt, gir1.2-gdkpixbuf-2.0, gir1.2-gtk-3.0, gurim-comum (>= 1.0.4), librsvg2-common, pkexec, polkitd, python3 (>= 3.12), python3-gi, python3-gi-cairo, systemd
+Recommends: libnotify-bin
+Maintainer: Gurim OS <contato@gurimos.cloud>
+Homepage: https://gurimos.cloud
+Description: Desktop Manager, as áreas de trabalho do Gurim OS
+ Instala, liga, desliga e escolhe entre o Gurim Desktop e o KDE Plasma. A área
+ desligada some da tela de entrada e continua instalada. Uma das duas fica
+ sempre ligada. Remover este programa faz as duas voltarem a aparecer.

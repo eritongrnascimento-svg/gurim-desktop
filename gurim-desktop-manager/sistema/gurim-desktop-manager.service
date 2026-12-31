@@ -1,0 +1,18 @@
+[Unit]
+Description=Gurim OS: confere se há uma área de trabalho na tela de entrada
+After=local-fs.target
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/gurim-desktop-manager/aplicar conferir
+TimeoutStartSec=15
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc /run -/usr/local/share -/var/lib/sddm
+
+[Install]
+WantedBy=graphical.target

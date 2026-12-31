@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+  # Sem este programa não haveria como ligar de novo: as duas voltam à tela de entrada.
+  /usr/lib/gurim-desktop-manager/aplicar soltar || true
+fi
+exit 0

@@ -1,0 +1,555 @@
+#!/usr/bin/python3 -I
+"""Desktop Manager: instalar, ligar, desligar e escolher a área de trabalho do Gurim OS.
+
+  gurim-desktop-manager             as duas áreas de trabalho
+  gurim-desktop-manager --primeiro  a escolha do primeiro uso, chamada pelas Boas-vindas
+  gurim-desktop-manager --apps      só a escolha dos apps do Gurim
+"""
+import os
+import re
+import subprocess
+import sys
+import threading
+
+FONTE = next(p for p in (os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "/usr/lib/gurim-desktop-manager") if os.path.isdir(os.path.join(p, "gestor")))
+sys.path[:0] = [FONTE, "/usr/lib/gurim"]
+import gi  # noqa: E402
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
+from gestor import visual as V  # noqa: E402
+from gestor.ambientes import AMBIENTES, Sistema, em_uso, outro, versao  # noqa: E402
+from gestor.apps import APPS, GRUPOS, RECOMENDADOS  # noqa: E402
+
+DADOS = next(p for p in ("/usr/share/gurim-desktop-manager", FONTE) if os.path.isdir(os.path.join(p, "dados")))
+APLICAR = os.environ.get("GDM_APLICAR", "/usr/lib/gurim-desktop-manager/aplicar") if FONTE != "/usr/lib/gurim-desktop-manager" else "/usr/lib/gurim-desktop-manager/aplicar"
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gurim-desktop")
+SOBRE = {"gde": ("Ilha, dock e Configurações do Gurim", "Recomendado. Ilha, dock e tudo do Gurim."), "plasma": ("O ambiente das versões anteriores", "Para quem já conhece as versões anteriores.")}
+
+CSS = """
+window.gdm, .gdm headerbar { background: @m_opaco; background-image: none; }
+.gdm headerbar { border: none; border-bottom: 1px solid @m_linha; box-shadow: none; min-height: 44px; padding: 0 12px; }
+.gdm .dm-titulo-janela, .gdm .g-forte { font-weight: 600; color: @m_texto; }
+.gdm .g-h1 { font-size: 24px; font-weight: 800; color: @m_texto; }
+.gdm .g-h2 { font-size: 19px; font-weight: 700; color: @m_texto; }
+.gdm .g-suave { color: @m_suave; } .gdm .g-peq { font-size: 12px; color: @m_suave; } .gdm .g-erro { color: @m_perigo; }
+.gdm .g-rot { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 1px; color: @m_fraco; }
+.gdm .g-card { background: @m_card; border: 1px solid @m_linha; border-radius: 8px; padding: 15px; }
+.gdm .g-card.on { border: 2px solid @m_destaque; padding: 14px; }
+.gdm .g-linha { border-top: 1px solid @m_linha; padding: 9px 2px; }
+.gdm .g-selo { font-family: "JetBrains Mono", monospace; font-size: 11px; padding: 3px 9px; border-radius: 4px; border: 1px solid @m_linha2; color: @m_suave; }
+.gdm .g-selo.padrao { border-color: @m_destaque; color: @m_destaque; } .gdm .g-selo.ligado { border-color: @m_ok; color: @m_ok; }
+.gdm button.g-b { min-height: 24px; padding: 6px 16px; border-radius: 4px; border: 1px solid @m_linha2; background: none; color: @m_texto; box-shadow: none; text-shadow: none; }
+.gdm button.g-b:hover, .gdm button.g-b:focus { background: @m_card2; border-color: alpha(@m_destaque, .7); } .gdm button.g-b:disabled { opacity: .45; }
+.gdm button.g-b.pr { background: @m_destaque; border-color: @m_destaque; } .gdm button.g-b.pr label { color: @m_sobre_destaque; font-weight: 600; }
+.gdm button.g-b.pr:hover, .gdm button.g-b.pr:focus { background: mix(@m_destaque, white, .14); }
+.gdm button.g-escolha { background: @m_card; background-image: none; border: 1px solid @m_linha2; border-radius: 8px; padding: 14px; box-shadow: none; text-shadow: none; }
+.gdm button.g-escolha:checked { border: 2px solid @m_destaque; padding: 13px; background: alpha(@m_destaque, .08); } .gdm button.g-escolha:focus { border-color: @m_destaque; }
+.gdm button.g-app { background: none; background-image: none; border: 1px solid @m_linha2; border-radius: 8px; padding: 0 8px; min-height: 48px; box-shadow: none; text-shadow: none; }
+.gdm button.g-app:hover { background: @m_card2; } .gdm button.g-app:checked { border-color: @m_destaque; background: alpha(@m_destaque, .09); }
+.gdm button.g-app:focus { box-shadow: 0 0 0 2px alpha(@m_destaque, .35); } .gdm button.g-app:disabled { opacity: .55; }
+.gdm .g-passo { min-width: 22px; min-height: 22px; border-radius: 11px; border: 1px solid @m_linha2; font-size: 12px; font-weight: 700; color: @m_suave; }
+.gdm .g-passo.on { background: @m_destaque; border-color: @m_destaque; color: @m_sobre_destaque; }
+.gdm .g-item { border: 1px solid @m_linha; border-radius: 8px; padding: 8px 12px; } .gdm .g-item.on { border-color: @m_destaque; } .gdm .g-item.erro { border-color: @m_perigo; }
+.gdm progressbar trough, .gdm progressbar progress { min-height: 8px; border-radius: 4px; border: none; } .gdm progressbar trough { background: @m_linha2; } .gdm progressbar progress { background: @m_destaque; background-image: none; }
+.gdm scrolledwindow, .gdm viewport { background: none; border: none; }
+"""
+
+
+def rot(t="", c="", **k):
+    if "g-rot" in c or "g-selo" in c:  # com letras espaçadas o GTK reserva uma linha a mais por causa dos espaços
+        t = t.replace(" ", "\u00a0")
+    r = Gtk.Label(label=t, xalign=k.pop("xalign", 0), **k)
+    for x in c.split():
+        r.get_style_context().add_class(x)
+    return r
+
+
+def botao(t, f=None, c="", ligado=True):
+    b = Gtk.Button(label=t, sensitive=ligado, valign=Gtk.Align.CENTER)
+    for x in ("g-b " + c).split():
+        b.get_style_context().add_class(x)
+    if f:
+        b.connect("clicked", lambda _b: f())
+    return b
+
+
+def cx(vertical=False, esp=0, *filhos, **k):
+    b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL, spacing=esp, **k)
+    for x in filhos:
+        b.add(x)
+    return b
+
+
+def svg(nome, larg, escala=1):
+    i = Gtk.Image()
+    try:
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(os.path.join(DADOS, "dados", nome + ".svg"), larg * escala, -1, True)
+        i.set_from_surface(Gdk.cairo_surface_create_from_pixbuf(pb, escala, None))
+    except GLib.Error:
+        pass
+    return i
+
+
+def icone(nome, tam=18):
+    """Os traços do Gurim, na cor do texto."""
+    i = Gtk.Image()
+
+    def pintar(*_):
+        c = i.get_style_context().get_color(i.get_state_flags())
+        try:
+            with open(os.path.join(DADOS, "icones", nome + ".svg")) as f:
+                t = f.read()
+            n = i.get_scale_factor()
+            t = re.sub(r'(?<=\s)(width|height)="24"', lambda m: f'{m[1]}="{tam * n}"', t).replace("currentColor", "#%02x%02x%02x" % tuple(round(255 * v) for v in (c.red, c.green, c.blue)))
+            pb = GdkPixbuf.Pixbuf.new_from_stream(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(t.encode())), None)
+            if getattr(i, "feito", None) != t:
+                i.feito = t
+                i.set_from_surface(Gdk.cairo_surface_create_from_pixbuf(pb, n, None))
+        except (OSError, GLib.Error):
+            pass
+    i.connect("style-updated", pintar)
+    i.connect("realize", pintar)
+    return i
+
+
+def avisar(t):
+    try:
+        subprocess.Popen(["notify-send", "-a", "Desktop Manager", "-i", "gurim-desktop-manager", "Desktop Manager", t], start_new_session=True, stdin=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def candidatos():
+    """O que o repositório tem: {pacote: (instalado, bytes do download)}. Sem administrador."""
+    amb = {**os.environ, "LC_ALL": "C"}
+
+    def rodar(*c):
+        try:
+            return subprocess.run(c, capture_output=True, text=True, errors="replace", timeout=40, env=amb, check=False).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    nomes, r = [*APPS, *AMBIENTES["gde"]["pacotes"]], {}
+    for bloco in re.split(r"\n(?=\S)", rodar("apt-cache", "policy", *nomes)):
+        n = bloco.split(":", 1)[0].strip()
+        i, c = (re.search(rf"^  {k}: (.*)$", bloco, re.M) for k in ("Installed", "Candidate"))
+        if n in nomes and i and c and (i[1] != "(none)" or c[1] != "(none)"):
+            r[n] = [i[1] != "(none)", 0]
+    if r:
+        for bloco in rodar("apt-cache", "show", "--no-all-versions", *r).split("\n\n"):
+            n, t = (re.search(rf"^{k}: (.*)$", bloco, re.M) for k in ("Package", "Size"))
+            if n and t and n[1] in r and t[1].isdigit():
+                r[n[1]][1] = int(t[1])
+    return r
+
+
+class Janela(Gtk.ApplicationWindow):
+    def __init__(self, app, modo):
+        super().__init__(application=app, title="Desktop Manager", window_position=Gtk.WindowPosition.CENTER, resizable=False)
+        self.set_icon_name("gurim-desktop-manager")
+        V.ligar(CSS)
+        self.s, self.modo, self.ocupado, self.escolha, self.marcados, self.ofertas, self.itens = Sistema(), modo, False, "gde", None, None, {}
+        self.fora = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.fora.set_size_request(1150, 604)  # o mesmo tamanho em todas as telas: nem todo compositor acompanha uma janela que muda sozinha
+        V.janela(self, self.fora, "Desktop Manager", "gurim-desktop-manager", "gdm")
+        self.connect("delete-event", self.fechar)
+        self.connect("key-press-event", lambda _j, e: self.close() if e.keyval == Gdk.KEY_Escape and not self.ocupado else None)
+        {"primeiro": self.tela_primeiro, "apps": self.tela_apps}.get(modo, self.tela_principal)()
+        self.show_all()
+
+    def por(self, c):
+        for f in self.fora.get_children():
+            f.destroy()
+        self.fora.pack_start(c, True, True, 0)
+        c.show_all()
+
+    def fechar(self, *_):
+        if self.ocupado:  # a instalação segue, e o aviso vem no fim
+            self.hide()
+            return True
+        return False
+
+    # ---- as duas áreas ----
+    def tela_principal(self, erro=""):
+        e = self.s.estado()
+        c = cx(True, 16, cx(True, 4, rot("Áreas de trabalho", "g-h1"), rot("Escolha quais aparecem na tela de entrada. Seus arquivos e programas são os mesmos nas duas.", "g-suave")), margin=26, margin_top=20, margin_bottom=20)
+        dois = Gtk.Box(spacing=18, homogeneous=True)
+        for a in AMBIENTES:
+            dois.pack_start(self.cartao(a, e), True, True, 0)
+        c.pack_start(dois, True, True, 0)
+        pe = Gtk.Box(spacing=8)
+        self.nota = rot(erro, "g-erro", wrap=True, max_width_chars=100, no_show_all=not erro)
+        if erro:
+            pe.pack_start(self.nota, True, True, 0)
+        else:
+            pe.add(icone("shield-check"))
+            pe.add(rot("Uma das duas fica sempre ligada: você nunca perde a entrada.", "g-suave"))
+            pe.pack_end(rot("Vale na próxima vez que você entrar.", "g-suave"), False, False, 0)
+        c.pack_end(pe, False, False, 0)
+        self.por(c)
+
+    def cartao(self, a, e):
+        d, b, nome = e[a], outro(a), AMBIENTES[a]["nome"]
+        padrao, pode = e["padrao"] == a, e[b]["funciona"] and e[b]["visivel"]
+        c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        c.get_style_context().add_class("g-card")
+        (c.get_style_context().add_class("on") if padrao else None)
+        c.add(svg(a, 448, self.get_scale_factor()))
+        topo = Gtk.Box(margin_top=12, margin_bottom=12)
+        topo.pack_start(cx(True, 2, rot(nome, "g-h2"), rot(SOBRE[a][0], "g-suave")), True, True, 0)
+        t, k = ("NÃO INSTALADO", "") if not d["instalado"] else ("INCOMPLETO", "") if not d["funciona"] else ("PADRÃO", "padrao") if padrao else ("LIGADO", "ligado") if d["visivel"] else ("DESLIGADO", "")
+        topo.pack_end(rot(t, "g-selo " + k, valign=Gtk.Align.CENTER), False, False, 0)
+        c.add(topo)
+        usando = em_uso(a)
+        if d["instalado"]:
+            sub = "Em uso agora" if usando and d["visivel"] else "Desligado: continua instalado" if not d["visivel"] else "Ligado"
+            ch = Gtk.Switch(active=d["visivel"], valign=Gtk.Align.CENTER, sensitive=d["funciona"] and (not d["visivel"] or pode))
+            ch.get_accessible().set_name(f"{nome} na tela de entrada")
+            if d["visivel"] and not pode:
+                ch.set_tooltip_text(f"Para desligar, o {AMBIENTES[b]['nome']} precisa estar instalado e ligado.")
+            ch.connect("state-set", lambda w, v: self.trocar(a, v) or True)
+            c.add(self.linha("log-in", "Aparece na tela de entrada", sub, ch))
+            v = versao(AMBIENTES[a]["remover"][0]) or ""
+            v = re.sub(r"^\d+:|-[^-]*$", "", v).replace("~beta", " beta ").replace("~alfa", " alfa ")
+            c.add(self.linha("package-check", "Instalado" if d["funciona"] else "Faltam peças", "Versão " + v if v else "", None))
+        else:
+            c.add(self.linha("package-check", "Ainda não está neste PC", "Os seus arquivos e o " + AMBIENTES[b]["nome"] + " ficam como estão", None))
+        pe = Gtk.Box(spacing=10, halign=Gtk.Align.END, valign=Gtk.Align.END)
+        if not d["funciona"]:
+            pe.add(botao("Instalar" if not d["instalado"] else "Consertar", lambda: self.comecar(a), "pr"))
+        else:
+            x = botao("Desinstalar", lambda: self.desinstalar(a), ligado=pode and not usando)
+            if usando or not pode:
+                x.set_tooltip_text(f"Entre pelo {AMBIENTES[b]['nome']} para desinstalar este." if usando else f"O {AMBIENTES[b]['nome']} precisa estar instalado e ligado.")
+            pe.add(x)
+            pe.add(botao("Já é o padrão", ligado=False) if padrao else botao("Usar como padrão" if d["visivel"] else "Ligar e usar como padrão", lambda: self.pedir(["padrao", a]), "pr"))
+        c.pack_end(pe, False, False, 0)
+        c.set_spacing(0)
+        return c
+
+    def linha(self, ic, t, s, fim):
+        l = Gtk.Box(spacing=12)
+        l.get_style_context().add_class("g-linha")
+        l.add(icone(ic))
+        l.pack_start(cx(True, 1, rot(t, "g-forte"), rot(s, "g-peq")), True, True, 0)
+        if fim:
+            l.pack_end(fim, False, False, 0)
+        return l
+
+    def trocar(self, a, ligar):
+        if not self.ocupado:
+            if not ligar and a == "plasma" and not self.ja_usou():
+                return self.tela_principal("Entre uma vez no Gurim Desktop antes de desligar o Plasma. Assim você confirma que ele funciona na sua placa de vídeo.")
+            self.pedir(["ligar" if ligar else "desligar", a])
+
+    @staticmethod
+    def ja_usou():
+        return em_uso("gde") or os.path.exists(os.path.join(CONFIG, "painel.json")) or os.path.exists(os.path.join(CONFIG, "ponte.json"))
+
+    def desinstalar(self, a):
+        nome = AMBIENTES[a]["nome"]
+        alvo = [p for p in AMBIENTES[a]["remover"] if versao(p)]
+        try:
+            r = subprocess.run(["apt-get", "-s", "remove", "--", *alvo], capture_output=True, text=True, errors="replace", timeout=60, stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C.UTF-8"}, check=False).stdout
+        except (OSError, subprocess.SubprocessError):
+            r = ""
+        sai = re.findall(r"^Remv (\S+)", r, re.M)
+        d = Gtk.MessageDialog(transient_for=self, modal=True, buttons=Gtk.ButtonsType.NONE, text=f"Desinstalar o {nome}?",
+                              secondary_text=f"Saem {len(sai) or len(alvo)} pacotes: {', '.join(sai or alvo)}.\n\nSeus arquivos, senhas e programas ficam. Dá para instalar de novo por aqui, com internet.")
+        V.dialogo(d, "Desktop Manager")
+        d.add_button("Cancelar", Gtk.ResponseType.CANCEL)
+        d.add_button("Desinstalar", Gtk.ResponseType.OK).get_style_context().add_class("destructive-action")
+        d.set_default_response(Gtk.ResponseType.CANCEL)
+        d.connect("response", lambda d, x: (d.destroy(), self.pedir(["desinstalar", a], f"O {nome} foi desinstalado.") if x == Gtk.ResponseType.OK else None))
+        d.show_all()
+
+    def pedir(self, args, aviso=""):
+        """Uma mudança rápida. A janela só mostra o que está gravado no sistema, nunca o que foi pedido."""
+        self.ocupado = True
+        self.fora.set_sensitive(False)
+        erros = []
+
+        def fim(cod):
+            self.ocupado = False
+            self.fora.set_sensitive(True)
+            if not self.get_visible():
+                avisar(erros[-1] if erros else aviso or "Pronto.")
+                self.destroy()
+                return
+            self.tela_principal(erros[-1] if erros else "" if cod == 0 else "Nada mudou: a senha não foi confirmada." if cod in (126, 127) else "Nada mudou: o pedido não terminou.")
+        self.rodar(args, lambda t, *v: erros.append(v[0]) if t == "erro" else None, fim)
+
+    def rodar(self, args, cada, fim):
+        def ir():
+            try:
+                p = subprocess.Popen([*([] if os.environ.get("GDM_APLICAR") and FONTE != "/usr/lib/gurim-desktop-manager" else ["pkexec"]), APLICAR, *args],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", start_new_session=True)
+                for l in p.stdout:
+                    c = l.rstrip("\n").split("\t")
+                    if len(c) > 1:
+                        GLib.idle_add(lambda c=c: cada(*c) and False)
+                cod = p.wait()
+            except OSError:
+                cod = 1
+            GLib.idle_add(lambda: fim(cod) and False)
+        threading.Thread(target=ir, daemon=True).start()
+
+    # ---- assistente ----
+    def passos(self, n):
+        c = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
+        for k, t in enumerate(("Ambiente", "Apps", "Instalar")):
+            p = rot(str(k + 1), "g-passo" + (" on" if k <= n else ""), xalign=.5)
+            c.add(p)
+            c.add(rot(t, "g-forte" if k == n else "g-suave"))
+        return c
+
+    def cabeca(self, titulo, sub, n, extra=None):
+        l1 = Gtk.Box()
+        l1.pack_start(rot("DESKTOP MANAGER", "g-rot"), True, True, 0)
+        l1.pack_end(self.passos(n), False, False, 0)
+        l2 = Gtk.Box(spacing=8)
+        l2.pack_start(rot(sub, "g-suave"), True, True, 0)
+        for x in reversed(extra or []):
+            l2.pack_end(x, False, False, 0)
+        return cx(True, 4, l1, rot(titulo, "g-h1"), l2)
+
+    def tela_primeiro(self):
+        e = self.s.estado()
+        c = cx(True, 18, self.cabeca("Como você quer usar o Gurim OS?", "Dá para trocar depois, no Desktop Manager.", 0), margin=28, margin_top=20, margin_bottom=22)
+        dois, grupo = Gtk.Box(spacing=16, homogeneous=True), None
+        for a in AMBIENTES:
+            r = Gtk.RadioButton.new_from_widget(grupo)
+            r.set_mode(False)
+            grupo = grupo or r
+            r.get_style_context().add_class("g-escolha")
+            r.add(cx(True, 6, svg(a, 500, self.get_scale_factor()), rot(AMBIENTES[a]["nome"], "g-h2", margin_top=6), rot(SOBRE[a][1] + ("" if e[a]["instalado"] else " Precisa de internet."), "g-suave"), valign=Gtk.Align.CENTER))
+            r.get_accessible().set_name(AMBIENTES[a]["nome"])
+            r.set_active(a == self.escolha)
+            r.connect("toggled", lambda r, a=a: r.get_active() and setattr(self, "escolha", a))
+            dois.pack_start(r, True, True, 0)
+        c.pack_start(dois, True, True, 0)
+        pe = Gtk.Box(spacing=10)
+        pe.add(icone("shield-check"))
+        pe.pack_start(rot("As duas ficam na tela de entrada. Depois dá para desligar uma.", "g-suave"), True, True, 0)
+        pe.pack_end(botao("Continuar", lambda: self.comecar(self.escolha), "pr"), False, False, 0)
+        pe.pack_end(botao("Decidir depois", self.close), False, False, 0)
+        c.pack_end(pe, False, False, 0)
+        self.por(c)
+
+    def comecar(self, a):
+        self.escolha = a
+        if a == "gde":
+            self.tela_apps()
+        elif self.s.funciona(a):
+            self.pedir(["padrao", a])
+        else:
+            self.tela_instalar([])
+
+    def tela_apps(self):
+        if self.ofertas is None:  # a leitura leva um instante
+            c = cx(True, 14, Gtk.Spinner(active=True, width_request=32, height_request=32), rot("Vendo quais apps este PC já tem…", "g-suave"), halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+            self.por(c)
+
+            def ler():
+                o = candidatos()
+                GLib.idle_add(lambda: (setattr(self, "ofertas", o), self.tela_apps()) and False)
+            threading.Thread(target=ler, daemon=True).start()
+            return
+        self.botoes = {}
+        rapidos = [botao("Recomendados", lambda: self.marcar(RECOMENDADOS)), botao("Todos", lambda: self.marcar(APPS)), botao("Nenhum", lambda: self.marcar(()))]
+        c = cx(True, 16, self.cabeca("Quais apps do Gurim você quer?", "Nenhum é obrigatório. Dá para instalar ou remover depois, pela loja.", 1, rapidos), margin=28, margin_top=20, margin_bottom=22)
+        g = Gtk.Box(spacing=12, homogeneous=True)
+        for t, l in GRUPOS:
+            col = cx(True, 8, rot(t.upper(), "g-rot"))
+            for p, n, _m in l:
+                col.pack_start(self.app(p, n), True, True, 0)
+            g.pack_start(col, True, True, 0)
+        c.pack_start(g, True, True, 0)
+        pe = Gtk.Box(spacing=10)
+        self.conta = rot("", "g-suave")
+        pe.pack_start(self.conta, True, True, 0)
+        self.ir = botao("", lambda: self.tela_instalar([p for p, b in self.botoes.items() if b.get_active()]), "pr")
+        pe.pack_end(self.ir, False, False, 0)
+        if self.modo != "apps":
+            so = "Só o Gurim Desktop"
+            self.so = botao(so, lambda: self.tela_instalar([]))
+            pe.pack_end(self.so, False, False, 0)
+            pe.pack_end(botao("Voltar", self.tela_primeiro if self.modo == "primeiro" else self.tela_principal), False, False, 0)
+        else:
+            pe.pack_end(botao("Agora não", lambda: (self.respondeu(), self.close())), False, False, 0)
+        c.pack_end(pe, False, False, 0)
+        self.por(c)
+        self.marcar(RECOMENDADOS if self.marcados is None else self.marcados)
+
+    def app(self, p, n):
+        tem, _b = self.ofertas.get(p, (False, 0))
+        falta = p not in self.ofertas
+        b = Gtk.ToggleButton(sensitive=not tem and not falta)
+        b.get_style_context().add_class("g-app")
+        t = cx(True, 0, rot(n, "g-forte"), valign=Gtk.Align.CENTER)
+        if tem or falta:
+            t.add(rot("Já instalado" if tem else "Indisponível", "g-peq"))
+        l = cx(False, 8, svg("apps/" + p, 28, self.get_scale_factor()))
+        l.pack_start(t, True, True, 0)
+        m = icone("check", 15) if tem else Gtk.Image(icon_name="checkbox-symbolic", pixel_size=16)
+        l.pack_end(m, False, False, 0)
+        b.add(l)
+        b.get_accessible().set_name(n + (", já instalado" if tem else ", indisponível" if falta else ""))
+        if b.get_sensitive():
+            self.botoes[p] = b
+            b.connect("toggled", lambda b: (m.set_from_icon_name("checkbox-checked-symbolic" if b.get_active() else "checkbox-symbolic", Gtk.IconSize.MENU), self.contar()))
+        return b
+
+    def marcar(self, quais):
+        for p, b in self.botoes.items():
+            b.set_active(p in quais)
+        self.contar()
+
+    def contar(self):
+        m = {p for p, b in self.botoes.items() if b.get_active()}
+        self.marcados = m
+        falta = [] if self.s.funciona("gde") or self.modo == "apps" else AMBIENTES["gde"]["pacotes"]
+        peso = sum(self.ofertas.get(p, (0, 0))[1] for p in [*m, *falta])
+        n = f"{len(m)} app" + ("" if len(m) == 1 else "s")
+        if not self.ofertas:
+            self.conta.set_text("Não consegui ler a lista de programas deste PC.")
+        elif not self.botoes:
+            self.conta.set_text("Você já tem todos os apps do Gurim.")
+        else:
+            self.conta.set_text(f"{n} escolhido{'' if len(m) == 1 else 's'}" + (f" · cerca de {GLib.format_size(peso)} para baixar" if peso else ""))
+        self.ir.set_label(f"Instalar {n}" if self.modo == "apps" or not falta and m else f"Instalar com {n}" if m else "Continuar")
+        self.ir.set_sensitive(bool(m) or self.modo != "apps")
+        if self.modo != "apps":
+            self.so.set_visible(bool(m))
+
+    def respondeu(self):
+        """A primeira entrada no Gurim Desktop não pergunta de novo o que já foi escolhido aqui."""
+        try:
+            os.makedirs(CONFIG, exist_ok=True)
+            with open(os.path.join(CONFIG, "aplicativos-perguntado"), "w", encoding="utf-8") as f:
+                f.write("1\n")
+        except OSError:
+            pass
+
+    def tela_instalar(self, apps):
+        a = self.escolha
+        ordem = {p: i for i, p in enumerate(APPS)}
+        apps = sorted(apps, key=ordem.get)
+        self.lista, self.itens, self.feitos, self.falhas = [a, *apps], {}, 0, 0
+        nome = AMBIENTES[a]["nome"]
+        c = cx(True, 14, self.cabeca("Instalando os apps do Gurim" if self.modo == "apps" else f"Instalando o {nome}" + (" e os seus apps" if apps else ""), "Pode continuar usando o computador. Avisamos no fim.", 2), margin=28, margin_top=20, margin_bottom=22)
+        self.titulo = c.get_children()[0].get_children()[1]
+        self.sub = c.get_children()[0].get_children()[2].get_children()[0]
+        self.barra = Gtk.ProgressBar()
+        c.add(self.barra)
+        n = 2 if len(self.lista) <= 6 else 3 if len(self.lista) <= 12 else 4
+        g = Gtk.Grid(column_spacing=12, row_spacing=9, column_homogeneous=True)
+        for k, p in enumerate(self.lista):
+            g.attach(self.item(p, nome if p == a else APPS[p]), k % n, k // n, 1, 1)
+        rola = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=470)
+        rola.add(g)
+        c.pack_start(rola, True, True, 0)
+        c.add(rot("Se um app falhar, os outros continuam" + ("." if self.modo == "apps" else f", e o {nome} fica instalado do mesmo jeito."), "g-suave"))
+        pe = Gtk.Box(spacing=8)
+        pe.add(icone("shield-check"))
+        self.rodape = rot("Nenhum programa é removido.", "g-suave", wrap=True, max_width_chars=70)
+        pe.pack_start(self.rodape, True, True, 0)
+        self.bt = botao("Continuar em segundo plano", self.close)
+        pe.pack_end(self.bt, False, False, 0)
+        self.de_novo = botao("Tentar de novo", lambda: self.tela_instalar(apps), "pr")
+        self.de_novo.set_no_show_all(True)
+        pe.pack_end(self.de_novo, False, False, 0)
+        c.pack_end(pe, False, False, 0)
+        self.por(c)
+        self.ocupado, self.erro = True, ""
+        self.sub.set_text("Esperando a sua senha…")
+        self.rodar(["instalar", a, *apps], self.andou, self.acabou)
+
+    def item(self, p, n):
+        e = rot("Na fila", "g-peq", ellipsize=Pango.EllipsizeMode.END, max_width_chars=26)
+        m = Gtk.Box()
+        l = cx(False, 11, svg("apps/" + ("gurim-desktop" if p in AMBIENTES else p), 32, self.get_scale_factor()))
+        l.pack_start(cx(True, 1, rot(n, "g-forte"), e, valign=Gtk.Align.CENTER), True, True, 0)
+        l.pack_end(m, False, False, 0)
+        l.get_style_context().add_class("g-item")
+        self.itens[p] = (l, e, m)
+        return l
+
+    def andou(self, tipo, *v):
+        if tipo in ("fase", "item", "andou"):
+            self.sub.set_text("Pode continuar usando o computador. Avisamos no fim.")
+        if tipo == "item" and v[0] in self.itens:
+            l, e, m = self.itens[v[0]]
+            x = l.get_style_context()
+            x.remove_class("on")
+            if v[1] == "instalando":
+                x.add_class("on")
+                e.set_text("Instalando")
+            else:
+                self.feitos += 1
+                e.set_text("Pronto" if v[1] == "pronto" else v[2] if len(v) > 2 else "Não deu")
+                if v[1] == "pronto":
+                    m.add(icone("check"))
+                else:
+                    self.falhas += 1
+                    x.add_class("erro")
+                    e.set_tooltip_text(e.get_text())
+                m.show_all()
+            if v[1] in ("pronto", "falhou") and not (v[1] == "falhou" and v[0] == self.escolha):
+                self.barra.set_fraction(self.feitos / len(self.lista))
+        elif tipo == "andou" and v[0] in self.itens:
+            self.barra.set_fraction(min(1, (self.feitos + float(v[1])) / len(self.lista)))
+        elif tipo == "aviso":
+            self.rodape.set_text(v[0])
+        elif tipo == "erro":
+            self.erro = v[0]
+
+    def acabou(self, cod):
+        self.ocupado = False
+        certo = cod == 0 and not self.erro
+        if certo:
+            self.respondeu()
+            self.barra.set_fraction(1)
+            nome = "Os apps do Gurim" if self.modo == "apps" else "O " + AMBIENTES[self.escolha]["nome"]
+            fim = f"{self.falhas} app{'' if self.falhas == 1 else 's'} não instalou. Dá para tentar de novo pela loja." if self.falhas else "Tudo instalado."
+            t = fim if self.modo == "apps" else f"{fim} Saia e entre de novo: o {AMBIENTES[self.escolha]['nome']} já vem marcado na tela de entrada."
+            self.titulo.set_text("Pronto")
+        else:
+            t = self.erro or ("Nada foi instalado: a senha não foi confirmada." if cod in (126, 127) else "A instalação parou antes do fim.")
+            self.titulo.set_text("Não terminou")
+            self.sub.get_style_context().add_class("g-erro")
+            self.de_novo.show()
+        self.sub.set_text(t)
+        if not self.get_visible():
+            avisar(t)
+            if certo:
+                self.destroy()
+                return
+            self.present()
+        self.ofertas = None
+        volta = self.modo not in ("primeiro", "apps")
+        self.bt.destroy()
+        b = botao("Concluir" if certo else "Fechar", (lambda: self.tela_principal()) if volta else self.close, "pr" if certo else "")
+        self.de_novo.get_parent().pack_end(b, False, False, 0)
+        b.show()
+        b.grab_focus()
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="cloud.gurimos.DesktopManager", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+    def do_command_line(self, linha):
+        a = linha.get_arguments()[1:]
+        j = self.get_active_window() or next(iter(self.get_windows()), None)
+        if j is None:
+            j = Janela(self, "primeiro" if "--primeiro" in a else "apps" if "--apps" in a else "")
+        j.present()
+        return 0
+
+
+if __name__ == "__main__":
+    GLib.set_prgname("cloud.gurimos.DesktopManager")
+    if not Gtk.init_check()[0]:
+        sys.exit("sem tela disponível")
+    sys.exit(App().run(sys.argv))
