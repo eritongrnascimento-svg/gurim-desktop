@@ -1,3 +1,9 @@
+gurim-login (0.1.0~beta2.7) resolute; urgency=medium
+
+  * Acompanha a versão do Gurim Desktop.
+
+ -- Gurim OS <contato@gurimos.cloud>  Thu, 31 Dec 2026 09:00:00 +0000
+
 gurim-login (0.1.0~beta2.6) resolute; urgency=medium
 
   * Alinha a versão à do Gurim Desktop.

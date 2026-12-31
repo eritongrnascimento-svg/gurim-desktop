@@ -3,7 +3,9 @@
 show_cheatsheet = false
 
 [environment]
-QT_QPA_PLATFORMTHEME = "kde"
+# Abrir e salvar arquivos pelo portal, que mostra o Gurim Files. O Qt já reconhece o tema do KDE sozinho: escrever QT_QPA_PLATFORMTHEME
+# aqui fazia os apps em Flatpak, como o OBS, abrirem uma janela simples, sem os discos.
+PLASMA_INTEGRATION_USE_PORTAL = "1"
 # Os apps escolhem o cofre de senhas por aqui. Sem isto, Chrome e Claude trocam de cofre e perdem o login.
 KDE_FULL_SESSION = "true"
 KDE_SESSION_VERSION = "6"
@@ -20,6 +22,12 @@ gap = 0
 drop_zones = true
 [layout.stacking.drop_zone_actions]
 top = "maximize"
+# Tile: fechar uma janela não troca a direção das divisões que ficaram.
+[layout.dwindle]
+preserve_split = true
+[layout.scrolling]
+default_extent_fraction = 0.5
+center_focused = "on_overflow"
 [appearance]
 corner_radius = 14
 # Sem moldura colorida em volta das janelas.
@@ -55,6 +63,11 @@ button_corner_radius = 7
 button_gap = 14
 button_glyph = "hover"
 [colors.title_bar]
+# Escuro até a "ponte" dizer qual é o tema.
+background = "#0A1430FF"
+background_unfocused = "#0A1430FF"
+text = "#E8ECF6FF"
+text_unfocused = "#E8ECF694"
 close = "#E9524AFF"
 close_glyph = "#4D0000FF"
 maximize = "#59C837FF"

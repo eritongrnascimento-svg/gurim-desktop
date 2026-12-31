@@ -63,11 +63,12 @@ As capturas são reais, feitas em ambiente de teste.
 - Um programa que já roda na sua conta ainda pode chamar as ferramentas autorizadas (`grim`, `wl-paste`) para ver a tela ou o que foi copiado.
 - O Gurim Files já aberto só muda de acabamento quando é aberto de novo.
 - Na primeira entrada, uma tela oferece os apps do Gurim que você ainda não tem. Nenhum é obrigatório.
-- Gravar a tela pelo Gurim Captura precisa da versão 1.3.2 ou mais nova do app. Compartilhar a tela ou uma janela com outros programas funciona, com cerca de 20 quadros por segundo em nosso teste.
+- Gravar a tela pelo Gurim Captura precisa da versão 1.3.2 ou mais nova do app. Compartilhar a tela ou uma janela com outros programas funciona, com 59 imagens diferentes por segundo no OBS a 60 quadros, em uma tela virtual de 60 Hz.
 
 ## Como é feito
 
 - **Compositor:** [Umbriel](https://github.com/noctalia-dev/umbriel) 1.1.0 e wlroots 0.20.3, com as mudanças de [`umbriel/gurim.patch`](umbriel/gurim.patch) e [`wlroots/gurim.patch`](wlroots/gurim.patch). Cuida só das janelas; não aparece como interface.
+- **Gravar e compartilhar a tela:** [xdg-desktop-portal-wlr](https://github.com/emersion/xdg-desktop-portal-wlr) 0.9.0, sem mudanças. Só esta sessão usa essa cópia.
 - **Barra, dock, GurimPad, central e avisos:** a Gurim Shell, o mesmo pacote que roda no Plasma.
 - **Este repositório:** a sessão que liga os dois, as Configurações, a área de trabalho, o bloqueio, a tela de login, o PIN e os scripts que geram os pacotes.
 
@@ -125,7 +126,7 @@ gurim-pin definir
 
 ## Gerar os pacotes
 
-No Ubuntu 26.04, com as dependências de compilação do [Umbriel](https://github.com/noctalia-dev/umbriel) e do [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots) instaladas:
+No Ubuntu 26.04, com as dependências de compilação do [Umbriel](https://github.com/noctalia-dev/umbriel), do [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots) e do [xdg-desktop-portal-wlr](https://github.com/emersion/xdg-desktop-portal-wlr) instaladas, e mais o `librsvg2-bin` e o `python3-pil`, que desenham os ponteiros:
 
 ```bash
 LIMPO=1 bash empacotar.sh
@@ -133,8 +134,8 @@ bash login/empacotar.sh
 bash pin/empacotar.sh
 ```
 
-As versões exatas do Umbriel e do wlroots ficam em [`fontes.sh`](fontes.sh).
+As versões exatas do Umbriel, do wlroots e do portal ficam em [`fontes.sh`](fontes.sh).
 
 ## Licença
 
-GPL-3.0 ou posterior. O Umbriel (© Umbriel Authors) e o wlroots (© Drew DeVault, Jari Vetoniemi e colaboradores) são distribuídos sob a licença MIT; os textos estão em [`empacotamento/copyright`](empacotamento/copyright).
+GPL-3.0 ou posterior. O Umbriel (© Umbriel Authors), o wlroots (© Drew DeVault, Jari Vetoniemi e colaboradores) e o xdg-desktop-portal-wlr (© emersion) são distribuídos sob a licença MIT; os textos estão em [`empacotamento/copyright`](empacotamento/copyright).

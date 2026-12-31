@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
-"""Avisos da sessão: app que não responde e tela conectada.
+"""Avisos da sessão: app que não responde, tela conectada e primeira vez no modo Tile.
 
-Uso: avisos travado NOME SEGUNDOS | avisos telas NOVA OUTRA. Só pergunta: escreve a resposta na saída, uma palavra por linha, e quem
+Uso: avisos travado NOME SEGUNDOS | avisos telas NOVA OUTRA | avisos tile. Só pergunta: escreve a resposta na saída, uma palavra por linha, e quem
 age é a ponte. Fechado sem resposta, a ponte deixa tudo como estava.
 """
 import os, sys
@@ -19,6 +19,10 @@ button.av-tela { background: @m_card; background-image: none; border: 1px solid 
 button.av-tela:hover, button.av-tela:focus { background: @m_card2; }
 button.av-tela.av-atual { border-top: 2px solid @m_destaque; }
 button.av-tela label { font-weight: 600; }
+.av-linha { border-top: 1px solid @m_linha; min-height: 42px; }
+.av-linha.av-um { border-top-color: transparent; }
+.av-linha label { color: @m_texto; font-weight: 600; }
+.av-linha label.av-tecla { font-family: "IBM Plex Mono", "JetBrains Mono", monospace; font-size: 11px; font-weight: 400; border: 1px solid @m_linha2; border-radius: 3px; background: @m_card; padding: 3px 8px; }
 """
 
 
@@ -145,12 +149,41 @@ class Telas(Aviso):
         self.destroy()
 
 
+class Tile(Aviso):
+    LINHAS = (("Mudar de janela", ("Super", "Setas")), ("Mover a janela", ("Super", "Shift", "Setas")), ("Soltar ou encaixar a janela", ("Super", "T")),
+              ("Fechar a janela", ("Alt", "F4")), ("Trocar de área", ("Super", "1 a 4")))
+
+    def __init__(self):
+        super().__init__("Modo Tile ligado", 560)
+        meio = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=12)
+        for n, (nome, teclas) in enumerate(self.LINHAS):
+            r = Gtk.Box(spacing=6)
+            r.get_style_context().add_class("av-linha")
+            if not n:
+                r.get_style_context().add_class("av-um")
+            r.pack_start(Gtk.Label(label=nome, xalign=0), True, True, 0)
+            for t in teclas:
+                k = Gtk.Label(label=t, valign=Gtk.Align.CENTER)
+                k.get_style_context().add_class("av-tecla")
+                r.add(k)
+            meio.add(r)
+        self.trocar("As janelas agora se arrumam sozinhas", "Estes atalhos bastam para começar.", meio,
+                    [("Ver ajustes", lambda: self.fim("ajustes"), ""), ("Voltar ao Tradicional", lambda: self.fim("tradicional"), ""), ("Entendi", lambda: self.fim("entendi"), "suggested-action")])
+        self.connect("key-press-event", lambda _j, e: e.keyval == Gdk.KEY_Escape and self.fim("entendi"))
+
+    def fim(self, palavra):
+        dizer(palavra)
+        self.destroy()
+
+
 def principal(a):
     GLib.set_prgname("gurim-avisos")
     if len(a) == 3 and a[0] == "travado":
         j = Travado(a[1][:60], int(a[2]) if a[2].isdigit() else 10)
     elif len(a) == 3 and a[0] == "telas":
         j = Telas(a[1][:40], a[2][:40])
+    elif a == ["tile"]:
+        j = Tile()
     else:
         sys.exit(__doc__)
     j.show()

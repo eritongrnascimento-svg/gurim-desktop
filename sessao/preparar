@@ -5,6 +5,9 @@ Só leitura: nada é gravado nos arquivos do usuário. O resultado fica em $XDG_
 `--fundo` mostra o papel de parede em uso; `--imagem` só diz qual é.
 """
 import configparser, glob, json, os, re, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import ponteiros  # noqa: E402
+import tile  # noqa: E402
 
 BASE = "/usr/share/gurim-desktop/umbriel.toml"
 UMBRIEL = "/usr/lib/gurim-desktop/bin/umbriel"
@@ -89,10 +92,15 @@ def teclado():
 
 
 def cursor():
-    c = ini("kcminputrc")
-    linhas = ["[environment]", f'XCURSOR_THEME = {json.dumps(c.get("Mouse", "cursorTheme", fallback="Gurim"))}']
-    tam = c.get("Mouse", "cursorSize", fallback="24")
-    return linhas + [f'XCURSOR_SIZE = "{int(tam) if tam.isdigit() else 24}"', ""]
+    """O ponteiro escolhido no painel; sem escolha, o do Plasma."""
+    try:
+        with open(os.path.join(CONF, "gurim-desktop/painel.json"), encoding="utf-8") as f:
+            d = json.load(f).get("compositor")
+    except (OSError, ValueError, AttributeError):
+        d = {}
+    tam = d.get("input.cursor.size") if isinstance(d, dict) else None
+    tam = tam if type(tam) is int and 12 <= tam <= 128 else ponteiros.tamanho_do_plasma()
+    return ["[environment]", f"XCURSOR_THEME = {json.dumps(ponteiros.escolhido(d))}", f'XCURSOR_SIZE = "{tam}"', ""]
 
 
 # Ação do KWin -> a mesma no compositor.
@@ -190,10 +198,19 @@ def atalhos():
     return ["[keybinds]"] + [f"{json.dumps(k)} = {{ action = {json.dumps(a)}, repeat = false }}" for k, a in achados.items()] + [""] if achados else []
 
 
+def gosto_do_tile():
+    try:
+        with open(os.path.join(CONF, "gurim-desktop/painel.json"), encoding="utf-8") as f:
+            v = json.load(f)["tile"]
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 def modo():
     try:
         with open(os.path.join(CONF, "gurim-desktop/modo"), encoding="utf-8") as f:
-            return ["[layout]", 'mode = "dwindle"', ""] if f.read().strip() == "tile" else []
+            return ["[layout]", f'mode = "{tile.layout(gosto_do_tile())}"', ""] if f.read().strip() == "tile" else []
     except OSError:
         return []
 
@@ -258,6 +275,12 @@ def main():
 
     # Um pedaço ilegível ou recusado fica de fora sem derrubar os outros nem a sessão.
     certo = ["[include]", f"files = [{json.dumps(BASE)}]", ""]
+    try:
+        com_tile = ["[include]", f"files = {json.dumps([BASE, tile.gravar_regras(gosto_do_tile())])}", ""]
+        if aceita(com_tile):
+            certo = com_tile
+    except Exception as e:
+        print(f"gurim-desktop: regras do Tile: {e!r}", file=sys.stderr)
     pessoal = ["[include.optional]", f'files = [{json.dumps(os.path.join(CONF, "gurim-desktop/umbriel.toml"))}]', ""]
     for nome, parte in (("arquivo do usuário", lambda: pessoal), ("telas", telas), ("teclado", teclado), ("cursor", cursor), ("vidro", vidro), ("modo", modo)):
         try:

@@ -5,6 +5,8 @@ Comment:
  O pacote inclui o compositor Umbriel, com as mudanças de umbriel/gurim.patch,
  (https://github.com/noctalia-dev/umbriel) e a biblioteca wlroots, com as mudanças de
  wlroots/gurim.patch (https://gitlab.freedesktop.org/wlroots/wlroots), ambos sob licença MIT.
+ Inclui também o xdg-desktop-portal-wlr 0.9.0, sem mudanças, sob licença MIT
+ (https://github.com/emersion/xdg-desktop-portal-wlr).
  As janelas da sessão trazem desenhos do Lucide (https://lucide.dev), sob licença ISC.
  O Umbriel usa as bibliotecas toml++ (Mark Gillard) e nlohmann/json
  (Niels Lohmann), também MIT, a partir dos pacotes do Ubuntu.
@@ -37,6 +39,10 @@ Copyright: 2026 Umbriel Authors
  2015 Marco Martin
  2017 David Edmundson
 License: Expat and LGPL-2.1+
+
+Files: usr/lib/gurim-desktop/bin/xdg-desktop-portal-wlr
+Copyright: 2018 emersion
+License: Expat
 
 Files: usr/lib/gurim-desktop/lib/*
 Copyright: 2017, 2018 Drew DeVault

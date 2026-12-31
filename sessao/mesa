@@ -18,7 +18,7 @@ import visual as V  # noqa: E402
 import papeis  # noqa: E402
 
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gurim-desktop")
-PAPEL, ESTADO, MODO = os.path.join(CONF, "papel"), os.path.join(CONF, "mesa.json"), os.path.join(CONF, "modo")
+PAPEL, ESTADO = os.path.join(CONF, "papel"), os.path.join(CONF, "mesa.json")
 PAINEL = os.path.join(CONF, "painel.json")
 PREPARAR = "/usr/lib/gurim-desktop/preparar"
 LADO, ALTO, ICONE, FOLGA = 108, 112, 56, 12
@@ -562,6 +562,24 @@ class Mesa:
             t.carregar()
         return True
 
+    def proximo_papel(self, tela=""):
+        """A imagem seguinte da pasta escolhida; sem pasta, as da pessoa e depois as do sistema. No fim, volta à primeira."""
+        if self.slides.adiantar():
+            return
+        atual = self.papel.escolhas.get(tela) or self.papel.escolhas.get("") or self.papel.de(tela)
+        self.vez_papel = vez = getattr(self, "vez_papel", 0) + 1
+        def buscar():
+            pasta = papeis.ler()[0]
+            itens = (papeis.imagens(pasta) if pasta else []) or papeis.pessoais() + [p for p in sorted(glob.glob("/usr/share/wallpapers/*")) if arquivo_de(p)]
+            n = next((k for k, i in enumerate(itens) if atual in (i, arquivo_de(i))), -1)
+            boa = next((i for i in itens[n + 1:] + itens[:max(n, 0)] if GdkPixbuf.Pixbuf.get_file_info(arquivo_de(i))[0]), "")
+            def aplicar():
+                if vez == self.vez_papel and boa:
+                    self.trocar_papel(boa, tela, automatico=True)
+                return False
+            GLib.idle_add(aplicar)
+        threading.Thread(target=buscar, daemon=True).start()
+
     # ---- compositor: a área que a barra e a dock deixam livre, e o nome das telas ----
     def compositor(self):
         import socket
@@ -1050,6 +1068,34 @@ class Tela(Gtk.Window):
         return True
 
     # ---- menus ----
+    def livre(self, px, largura):
+        """A área sem a dock e a Ilha. Dock que se esconde não reserva espaço: o compositor diz onde ela está agora."""
+        x, y, l, a = self.area()
+        g, nome = self.monitor.get_geometry(), self.nome()
+        esq = max(x, min(px, x + l - largura))
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(0.3)
+                s.connect(os.environ.get("UMBRIEL_SOCKET", ""))
+                s.sendall(b'{"cmd":"layers"}\n')
+                dados = b""
+                while not dados.endswith(b"\n"):
+                    pedaco = s.recv(65536)
+                    if not pedaco:
+                        break
+                    dados += pedaco
+            for c in json.loads(dados)["ok"]:
+                if not c["mapped"] or c["layer"] not in ("top", "overlay") or c["output"] != nome or c["exclusive_zone"] > 0:
+                    continue
+                cx, cy = c["x"] - (g.x if c["x"] >= g.x else 0), c["y"] - (g.y if c["y"] >= g.y else 0)
+                # Só uma faixa encostada embaixo e no caminho do menu. Uma camada grande é uma janela aberta, não a dock.
+                if cy + c["h"] >= g.height - 24 and c["h"] < g.height / 3 and cx < esq + largura and cx + c["w"] > esq:
+                    if not self.mesa.margens.get(self.lugar(), [0, 0])[1]:
+                        a = min(a, cy - FOLGA - y)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print("mesa: dock:", e, file=sys.stderr)
+        return x, y, l, a
+
     def menu(self, ev):
         itens = self.marcados()
         self.aberto = Gtk.Menu()
@@ -1057,13 +1103,16 @@ class Tela(Gtk.Window):
         self.aberto.attach_to_widget(self, None)
         self.aberto.show_all()
         if ev:
-            self.aberto.popup_at_pointer(ev)
+            px, py = ev.x, ev.y
         else:
-            casa = next((c for c, i in self.casas.items() if i.nome in self.mesa.escolhidos), (0, 0))
-            r = Gdk.Rectangle()
-            r.x, r.y = (int(v) + 40 for v in self.canto(casa))
-            r.width = r.height = 1
-            self.aberto.popup_at_rect(self.get_window(), r, Gdk.Gravity.SOUTH_EAST, Gdk.Gravity.NORTH_WEST, None)
+            px, py = (v + 40 for v in self.canto(next((c for c, i in self.casas.items() if i.nome in self.mesa.escolhidos), (0, 0))))
+        # A dock e a Ilha ficam por cima da área de trabalho: o menu abre inteiro no espaço que elas deixam.
+        t = self.aberto.get_preferred_size()[1]
+        x, y, l, a = self.livre(px, t.width)
+        r = Gdk.Rectangle()
+        r.x, r.y = int(max(x, min(px, x + l - t.width))), int(max(y, min(py, y + a - t.height)))
+        r.width = r.height = 1
+        self.aberto.popup_at_rect(self.get_window(), r, Gdk.Gravity.NORTH_WEST, Gdk.Gravity.NORTH_WEST, ev)
 
     @staticmethod
     def por(menu, nome, f=None, ligado=True, icone="", tecla="", marca=None):
@@ -1103,7 +1152,7 @@ class Tela(Gtk.Window):
         self.por(menu, "Abrir", lambda: [abrir(i.caminho) for i in itens[:10]], icone="document-open", tecla="Enter")
         if um and not um.pasta and um.tipo and not um.nome.endswith(".desktop"):
             sub = Gtk.Menu()
-            for app in Gio.AppInfo.get_recommended_for_type(um.tipo)[:12]:
+            for app in Gio.AppInfo.get_recommended_for_type(um.tipo)[:8]:
                 self.por(sub, app.get_display_name(), lambda app=app: self.abrir_com(app, um))
             if sub.get_children():
                 self.por(menu, "Abrir com", icone="document-open").set_submenu(sub)
@@ -1154,13 +1203,8 @@ class Tela(Gtk.Window):
         self.por(menu, "Abrir terminal aqui", self.terminal, pode, icone="utilities-terminal")
         self.por(menu, None)
         self.por(menu, "Papel de parede", self.papeis, icone="preferences-desktop-wallpaper")
-        try:
-            with open(MODO, encoding="utf-8") as f:
-                tile = f.read().strip() == "tile"
-        except OSError:
-            tile = False
-        self.por(menu, "Modo Tile", lambda: Gio.bus_get_sync(Gio.BusType.SESSION).call(
-            "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", GLib.Variant("(s)", ("Edit Tiles",)), None, Gio.DBusCallFlags.NONE, 3000, None, None), marca=tile)
+        self.por(menu, "Próximo papel de parede", lambda: m.proximo_papel(self.nome() if len(m.telas) > 1 else ""), icone="go-next")
+        self.por(menu, "Modo Tile…", lambda: painel("tile"), icone="view-grid")
         self.por(menu, None)
         self.por(menu, "Resolução da tela", lambda: painel("telas", "resolucao"), icone="video-display")
         self.por(menu, "Configurações", lambda: painel("tema"), icone="preferences-system")

@@ -34,14 +34,16 @@ if [ "${1:-}" = --laco ]; then
   gurim && exit 0
   echo "bloqueio: a tela do Gurim não abriu ou parou; uso o swaylock" >&2
   i=$($L/preparar --imagem 2>/dev/null 9>&-)
-  while :; do
+  while pgrep -xu "$(id -u)" umbriel > /dev/null; do   # sem compositor não há o que fechar
     swaylock -c 0A1430 ${i:+-s fill -i "$i"} --indicator-idle-visible --show-failed-attempts --font Inter \
       --inside-color 0A1430CC --ring-color F6B800 --key-hl-color FFFFFF --line-uses-inside --text-color FFFFFF 9>&- && exit 0
     i= # se a imagem for o problema, tenta sem ela
     sleep 1 9>&-
   done
 fi
-setsid "$0" --laco > /dev/null 2>&1 &
+# Fora do serviço que pediu o bloqueio: se ele cair ou parar, o systemd mata tudo o que está dentro dele, e sobraria uma tela
+# fechada sem ninguém para receber a senha. Ao desligar, 2 s bastam.
+setsid sh -c 'systemd-run --user --scope --quiet --collect --slice=session.slice -p TimeoutStopSec=2 -- "$0" --laco || exec "$0" --laco' "$0" > /dev/null 2>&1 &
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
   sleep 0.2
   [ -s "$vivo" ] && pgrep -xu "$(id -u)" tela-bloqueio > /dev/null && exit 0   # só o arquivo pode ser sobra

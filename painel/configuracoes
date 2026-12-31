@@ -17,6 +17,8 @@ sys.path.insert(0, L)
 import ilharc  # noqa: E402
 import visual as V  # noqa: E402
 import papeis  # noqa: E402
+import ponteiros  # noqa: E402
+import tile as T  # noqa: E402
 DADOS = os.environ.get("GURIM_DESKTOP_DADOS", "/usr/share/gurim-desktop")
 CASA = os.path.expanduser("~")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(CASA, ".config")
@@ -54,6 +56,9 @@ window.dc, .dc headerbar { background: @m_opaco; background-image: none; }
 .dc .dc-seg button:first-child:not(.dc-pag):not(.dc-foto):not(.titlebutton):not(.dm-escolha) { border-radius: 4px 0 0 4px; }
 .dc .dc-seg button:last-child:not(.dc-pag):not(.dc-foto):not(.titlebutton):not(.dm-escolha) { border-radius: 0 4px 4px 0; border-right-width: 1px; }
 .dc .dc-seg button:checked:not(.dc-pag):not(.dc-foto):not(.titlebutton):not(.dm-escolha) { background-color: @m_card2; color: @m_texto; box-shadow: inset 0 -2px @m_destaque; }
+.dc button.dc-arranjo:not(.dc-pag):not(.dc-foto):not(.titlebutton):not(.dm-escolha) { padding: 9px; border-color: @m_linha2; }
+.dc button.dc-arranjo:checked:not(.dc-pag):not(.dc-foto):not(.titlebutton):not(.dm-escolha) { border-color: @m_destaque; box-shadow: inset 0 0 0 1px @m_destaque; background-color: @m_card; }
+.dc-tecla { font-family: "IBM Plex Mono", "JetBrains Mono", monospace; font-size: 11px; color: @m_texto; border: 1px solid @m_linha2; border-radius: 3px; background: @m_card; padding: 2px 7px; }
 .dc-dia { min-width: 34px; min-height: 32px; color: @m_texto; font-size: 12px; }
 .dc-dia.dc-fora { color: @m_fraco; }
 .dc-dia.dc-hoje { background: @m_destaque; color: @m_sobre_destaque; border-radius: 4px; font-weight: 700; }
@@ -462,15 +467,27 @@ class Painel(Gtk.ApplicationWindow):
         t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         t.add(rotulo(p["nome"], "dc-h1"))
         t.add(rotulo(p["sub"], "dc-sub"))
-        self.meio.add(t)
+        self.topo = Gtk.Box(spacing=12)
+        self.topo.pack_start(t, True, True, 0)
+        self.meio.add(self.topo)
         cols = Gtk.Box(spacing=14, homogeneous=True)
         self.cols = [Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14) for _ in range(2)]
         for c in self.cols:
             cols.pack_start(c, True, True, 0)
-        # Na página de papel de parede, a escala do texto pode aumentar as colunas.
-        politica = Gtk.PolicyType.AUTOMATIC if pagina == "papel" else Gtk.PolicyType.NEVER
-        rol = Gtk.ScrolledWindow(hscrollbar_policy=politica)
-        rol.add(cols)
+        # Janela estreita, como em meia tela no modo Tile: as duas colunas viram uma.
+        rol = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
+        def caber(_r, area):
+            em_pe = area.width < 2 * max(c.get_preferred_width()[0] for c in cols.get_children()) + 14
+            if em_pe != (cols.get_orientation() == Gtk.Orientation.VERTICAL):
+                def virar():
+                    cols.set_homogeneous(not em_pe)
+                    cols.set_orientation(Gtk.Orientation.VERTICAL if em_pe else Gtk.Orientation.HORIZONTAL)
+                    return False
+                GLib.idle_add(virar)
+        rol.connect("size-allocate", caber)
+        self.folha = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)  # um cartão da largura toda entra antes das colunas
+        self.folha.pack_end(cols, True, True, 0)
+        rol.add(self.folha)
         self.meio.pack_start(rol, True, True, 0)
         pe = Gtk.Box(spacing=10)
         self.nota = rotulo("As mudanças valem na hora.", "dc-sub", ellipsize=Pango.EllipsizeMode.END)
@@ -506,9 +523,8 @@ class Painel(Gtk.ApplicationWindow):
         self.ir(self.atual)
 
     def padrao(self):
-        for parte, c in self.usadas:
-            self.g.d[parte].pop(c, None)
-        self.g.por("compositor", "", None)
+        for p in {parte for parte, _c in self.usadas}:  # o por_varios relê o arquivo: tirar de self.g.d antes não valia
+            self.g.por_varios(p, {c: None for parte, c in self.usadas if parte == p})
         GLib.timeout_add(500, lambda: self.refazer() and False)
 
     def dizer(self, texto):
@@ -1317,6 +1333,55 @@ class Painel(Gtk.ApplicationWindow):
         self.aj(b, "destaque", segmento([(1, "Do Gurim"), (0, "Minha")], int(usa == "gurim"), lambda v: cor(None) if v else (self.apps_json("destaque", "sistema"), self.refazer())))
         b.add(r)
         self.letra(c, "t_letra")
+        self.ponteiros(self.card(0, "Ponteiro do mouse"))
+
+    def ponteiros(self, card):
+        """Cada quadro mostra a seta e, com o mouse em cima, a animação de carregamento."""
+        self.usadas.add(("compositor", ponteiros.CHAVE))  # entra no "Voltar ao padrão"
+        em_uso = ponteiros.escolhido(self.g.d["compositor"])
+        nome = rotulo(dict(ponteiros.MODELOS).get(em_uso, em_uso), "dc-sub")
+        grade = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True, margin_top=4)
+        botoes = {}
+        def usar(tema):
+            self.g.por("compositor", ponteiros.CHAVE, tema)  # sempre escrito: sem ele valeria o da entrada na sessão
+            for t, b in botoes.items():
+                (b.get_style_context().add_class if t == tema else b.get_style_context().remove_class)("dc-uso")
+            nome.set_text(dict(ponteiros.MODELOS)[tema])
+        for tema, titulo in ponteiros.MODELOS:
+            seta = ponteiros.figuras(tema, "left_ptr", 32)
+            if not seta:
+                continue
+            img = Gtk.Image.new_from_pixbuf(seta[0][0])
+            img.set_size_request(50, 46)
+            b = Gtk.Button(tooltip_text=titulo)
+            b.get_accessible().set_name("Ponteiro " + titulo)
+            b.get_style_context().add_class("dc-foto")
+            if tema == em_uso:
+                b.get_style_context().add_class("dc-uso")
+            b.add(img)
+            b.connect("clicked", lambda _b, tema=tema: usar(tema))
+            girar = {"vez": 0, "quadros": None}
+            def entrou(_w, _e, tema=tema, img=img, g=girar):
+                if g["quadros"] is None:
+                    g["quadros"] = ponteiros.figuras(tema, "wait", 32)
+                g["vez"] += 1
+                def passo(n, vez):
+                    if vez != g["vez"] or not g["quadros"] or not img.get_mapped():
+                        return False
+                    q, espera = g["quadros"][n % len(g["quadros"])]
+                    img.set_from_pixbuf(q)
+                    GLib.timeout_add(max(16, espera), passo, n + 1, vez)
+                    return False
+                passo(0, g["vez"])
+            def saiu(_w, _e, img=img, g=girar, parada=seta[0][0]):
+                g["vez"] += 1
+                img.set_from_pixbuf(parada)
+            b.connect("enter-notify-event", entrou)
+            b.connect("leave-notify-event", saiu)
+            botoes[tema] = b
+            grade.attach(b, (len(botoes) - 1) % 6, (len(botoes) - 1) // 6, 1, 1)
+        self.aj(card, "ponteiro", nome)
+        card.add(grade)
 
     def letra(self, card, ident):
         g = Gio.Settings.new("org.gnome.desktop.interface")
@@ -1401,11 +1466,8 @@ class Painel(Gtk.ApplicationWindow):
 
     def p_janelas(self):
         a, b, c, d = self.card(0, "Modo", True), self.card(0, "Botões e foco"), self.card(1, "Encaixe"), self.card(1, "Movimento")
-        modo = self.texto_de(os.path.join(CONF, "gurim-desktop/modo"), "tradicional")
-        self.aj(a, "organizar", segmento([("tradicional", "Tradicional"), ("tile", "Tile")], modo, lambda v: self.comando([os.path.join(L, "ponte"), v], "Modo " + v.capitalize() + " ligado.", False)))
+        self.aj(a, "organizar", botao("Abrir", lambda: self.ir("tile")), sub="Ligado" if self.no_tile() else "Desligado")
         self.aj(a, "posicoes", botao("Gerenciar", lambda: abrir(os.path.join(L, "posicoes"))))
-        self.aj(a, "vao", regua(self.p_ler("tile", "vao", 8), 0, 40, 1, lambda v: self.g.por("tile", "vao", int(v)), lambda v: f"{v:.0f} px"))
-        self.aj(a, "borda", chave(self.p_ler("tile", "borda", True), self.c_por("borda", "tile")))
         k = "appearance.title_bar.button_position"
         self.aj(b, "lado", segmento([("left", "Esquerda"), ("right", "Direita")], self.c_ler(k, "right"), self.c_por(k)), sub="Nas janelas do Gurim e nas barras do sistema")
         k = "input.focus.follows_mouse"
@@ -1413,6 +1475,107 @@ class Painel(Gtk.ApplicationWindow):
         self.liga(c, "encaixe", "layout.stacking.drop_zones", True)
         self.aj(c, "opaca", chave(float(self.c_ler("appearance.drag_opacity", 1)) < 1, lambda v: self.g.por("compositor", "appearance.drag_opacity", .8 if v else 1.0)))
         self.linha(d, "media-playback-start", "Animações", "Abrir, fechar e minimizar", botao("Escolher", lambda: self.ir("animacoes")))
+
+    def no_tile(self):
+        return self.texto_de(os.path.join(CONF, "gurim-desktop/modo"), "tradicional").strip() == "tile"
+
+    def desenho(self, qual):
+        """O arranjo em miniatura, nas cores do tema."""
+        d = Gtk.DrawingArea()
+        d.set_size_request(120, 66)
+        caixas = {"dividir": ((0, 0, .5, 1), (.5, 0, .5, .5), (.5, .5, .25, .5), (.75, .5, .25, .5)),
+                  "principal": ((0, 0, .62, 1), (.62, 0, .38, 1 / 3), (.62, 1 / 3, .38, 1 / 3), (.62, 2 / 3, .38, 1 / 3)),
+                  "colunas": ((.27, 0, .46, 1), (-.19, 0, .46, 1), (.73, 0, .46, 1))}[qual]
+        def pinta(w, x):
+            l, a, e = w.get_allocated_width(), w.get_allocated_height(), w.get_style_context()
+            cor = lambda n: (e.lookup_color(n)[1])  # noqa: E731
+            larg = min(l, a * 2.1)
+            x0 = (l - larg) / 2
+            x.rectangle(x0, 0, larg, a)
+            x.clip()
+            for n, (px, py, pl, pa) in enumerate(caixas):
+                f, b = cor("m_destaque" if not n else "m_card2"), cor("m_destaque" if not n else "m_linha2")
+                x.rectangle(x0 + px * larg + 2.5, py * a + 2.5, pl * larg - 5, pa * a - 5)
+                x.set_source_rgba(f.red, f.green, f.blue, .32 if not n else f.alpha)
+                x.fill_preserve()
+                x.set_source_rgba(b.red, b.green, b.blue, b.alpha)
+                x.set_line_width(1.4 if not n else 1)
+                x.stroke()
+        d.connect("draw", pinta)
+        return d
+
+    def p_tile(self):
+        ligado = self.tile_na_tela = self.no_tile()
+        def trocar(v):
+            self.comando([os.path.join(L, "ponte"), "tile" if v else "tradicional"], "Modo Tile ligado." if v else "Modo Tradicional ligado.")
+        s = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        s.add(rotulo("Usar o modo Tile", "dc-t", xalign=1))
+        s.add(rotulo("Ligado" if ligado else "Desligado", "dc-sub", xalign=1))
+        self.topo.pack_end(chave(ligado, trocar), False, False, 0)
+        self.topo.pack_end(s, False, False, 0)
+        self.marca("t_ligar", s)
+        # O arranjo só muda o que se vê com a chave ligada: escolher não liga o Tile.
+        arranjo = self.p_ler("tile", "arranjo", "dividir")
+        arranjo = arranjo if isinstance(arranjo, str) and arranjo in T.ARRANJOS else "dividir"
+        cartao = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        cartao.get_style_context().add_class("dc-card")
+        cartao.get_style_context().add_class("dc-forte")
+        cartao.add(rotulo("COMO AS JANELAS SE ARRUMAM", "dc-rot", margin_bottom=8))
+        fila, um = Gtk.Box(spacing=12, homogeneous=True), None
+        def escolheu(b, v):
+            if b.get_active() and v != arranjo:
+                self.g.por("tile", "arranjo", v)
+                GLib.idle_add(lambda: self.atual == "tile" and self.refazer() and False)
+        for v, nome, sub in (("dividir", "Dividir a tela", "Cada janela nova divide o espaço."), ("principal", "Principal e pilha", "Uma grande, as outras ao lado."), ("colunas", "Colunas", "Lado a lado. A tela rola.")):
+            b = Gtk.RadioButton.new_from_widget(um)
+            um = um or b
+            b.set_mode(False)
+            b.get_style_context().add_class("dc-arranjo")
+            c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            d = self.desenho(v)
+            d.set_margin_bottom(6)
+            c.add(d)
+            c.add(rotulo(nome, "dc-t"))
+            c.add(rotulo(sub, "dc-sub", ellipsize=Pango.EllipsizeMode.END))
+            b.add(c)
+            b.set_active(v == arranjo)
+            b.connect("toggled", escolheu, v)
+            fila.add(b)
+        cartao.add(fila)
+        self.folha.pack_start(cartao, False, False, 0)
+        self.marca("t_arranjo", cartao)
+        a, j, v, t = self.card(0, "Ajustes deste arranjo"), self.card(0, "Janelas"), self.card(1, "Visual e foco"), self.card(1, "Atalhos no Tile")
+        if arranjo == "dividir":
+            self.liga(a, "t_ponteiro", "layout.dwindle.new_toward_cursor", False)
+            self.liga(a, "t_manter", "layout.dwindle.preserve_split", True)
+        elif arranjo == "principal":
+            k = "layout.master.default_width_fraction"
+            self.aj(a, "t_tamanho", regua(float(self.c_ler(k, .55)) * 100, 30, 80, 5, lambda x: self.g.por("compositor", k, round(x / 100, 2)), lambda x: f"{x:.0f} %"))
+            k2 = "layout.master.position"
+            self.aj(a, "t_lado", segmento([("left", "Esquerda"), ("center", "Meio"), ("right", "Direita")], self.c_ler(k2, "left"), self.c_por(k2)))
+        else:
+            k, opcoes = "layout.scrolling.default_extent_fraction", [(.333, "1/3"), (.5, "1/2"), (.667, "2/3"), (1.0, "Toda")]
+            usa = float(self.c_ler(k, .5))
+            self.aj(a, "t_coluna", segmento(opcoes, min((o[0] for o in opcoes), key=lambda o: abs(o - usa)), self.c_por(k)))
+            k2 = "layout.scrolling.center_focused"
+            self.aj(a, "t_centro", escolha([("never", "Nunca"), ("on_overflow", "Quando não couber"), ("always", "Sempre")], self.c_ler(k2, "on_overflow"), self.c_por(k2)))
+        botoes = self.p_ler("tile", "botoes", "fechar")
+        self.aj(j, "t_botoes", segmento([("nenhum", "Nenhum"), ("fechar", "Só fechar"), ("todos", "Todos")], botoes if isinstance(botoes, str) and botoes in T.BOTOES else "fechar", self.c_por("botoes", "tile")))
+        self.aj(j, "t_soltas", chave(self.p_ler("tile", "soltas", True) is not False, self.c_por("soltas", "tile")))
+        self.aj(v, "vao", regua(self.p_ler("tile", "vao", 8), 0, 40, 1, lambda x: self.g.por("tile", "vao", int(x)), lambda x: f"{x:.0f} px", 110))
+        self.aj(v, "borda", chave(self.p_ler("tile", "borda", True), self.c_por("borda", "tile")))
+        k3 = "input.focus.follows_mouse"
+        self.linha(v, "input-mouse", "Ativar a janela", "", segmento([("off", "Ao clicar"), ("sloppy", "Ao passar o mouse")], self.c_ler(k3, "off"), self.c_por(k3)))
+        self.marca("t_atalhos", t)
+        for nome, teclas in (("Mudar de janela", ("Super", "Setas")), ("Mover a janela", ("Super", "Shift", "Setas")), ("Soltar ou encaixar a janela", ("Super", "T"))):
+            c = Gtk.Box(spacing=5, valign=Gtk.Align.CENTER)
+            for x in teclas:
+                c.add(rotulo(x, "dc-tecla"))
+            self.linha(t, "", nome, "", c)
+        if ligado:
+            self.pe.pack_end(botao("Voltar ao Tradicional", lambda: trocar(False)), False, False, 0)
+        else:
+            self.dizer("Nada muda até você ligar a chave.")
 
     def p_animacoes(self):
         a, b = self.card(0, "Estilo", True), self.card(1, "Ritmo")
@@ -2302,6 +2465,14 @@ class App(Gtk.Application):
         super().__init__(application_id="io.github.gurim.Configuracoes", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.j = None
         M.ao_mudar(self.mudou_tema)
+        # O Tile também liga e desliga pela Ilha e pelo aviso da primeira vez.
+        self.vigia = Gio.File.new_for_path(os.path.join(CONF, "gurim-desktop/modo")).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.vigia.connect("changed", lambda *_: GLib.timeout_add(200, self.mudou_modo))
+
+    def mudou_modo(self):
+        if self.j and self.j.atual == "tile" and self.j.no_tile() != self.j.tile_na_tela:
+            self.j.refazer()
+        return False
 
     def mudou_tema(self, _escuro):
         # Atualizar também o seletor quando a Ilha troca o modo com o painel aberto.

@@ -11,7 +11,7 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
-VERSAO=0.1.0-beta2.6
+VERSAO=0.1.0-beta2.7
 REPO=https://github.com/eritongrnascimento-svg/gurim-desktop
 ORIGEM=$REPO/releases/download/v$VERSAO
 DEB=${VERSAO/-/\~}
@@ -88,7 +88,7 @@ instalar() {
   d=$(mktemp -d); mkdir -m 700 "$d/gpg"
   # shellcheck disable=SC2064
   trap "rm -rf -- '$d'" EXIT
-  diz "Baixando o Gurim Desktop $VERSAO (cerca de 3 MB)..."
+  diz "Baixando o Gurim Desktop $VERSAO (cerca de 6 MB)..."
   for a in SHA256SUMS SHA256SUMS.asc "${ARQUIVOS[@]}"; do
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 20 --max-time 600 --max-filesize 100000000 -o "$d/$a" "$ORIGEM/$a" \
       || para "não consegui baixar $a. Confira a internet e tente de novo."
@@ -160,6 +160,13 @@ principal() {
   for x in curl gpg gpgv sha256sum; do command -v "$x" > /dev/null || para "falta o programa $x."; done
   if [ "$login" = 1 ] && [ -e /etc/systemd/system/display-manager.service ] && [ ! -L /etc/systemd/system/display-manager.service ]; then
     para "este PC usa uma unidade de entrada personalizada. Para instalar sem trocar a tela: bash instalar.sh --sem-login"
+  fi
+  # O tema só vale no SDDM. A gurim-entrada foi um teste da beta 2: o pacote do login a troca de volta pelo SDDM.
+  if [ "$login" = 1 ] && [ -L /etc/systemd/system/display-manager.service ]; then
+    case $(basename "$(readlink /etc/systemd/system/display-manager.service)") in
+      sddm.service|gurim-entrada.service) ;;
+      *) para "a tela de login deste PC não é o SDDM. Para instalar sem trocar a tela: bash instalar.sh --sem-login" ;;
+    esac
   fi
   [ "$(df --output=avail -k /usr | tail -1)" -gt 500000 ] || para "falta espaço: libere ao menos 500 MB."
   instalar

@@ -15,16 +15,12 @@ except Exception:  # sem ela o painel ainda abre, com fundo de uma cor só
     AP = None
 
 CSS = """
-dialog, messagedialog, window.dialog, window.dm-dialogo { background: @m_opaco; background-image: none; color: @m_texto; }
-dialog .dialog-vbox, messagedialog .dialog-vbox, window.dialog .dialog-vbox, window.dm-dialogo > box, window.dm-dialogo .dialog-action-area { background: none; }
-messagedialog .titlebar, messagedialog headerbar, window.dm-dialogo headerbar {
-    background: none; border: none; box-shadow: none; min-height: 48px; padding: 0 12px;
-}
-window.dm-dialogo.gurim-janela.csd:not(.maximized):not(.tiled):not(.fullscreen) {
-    border-radius: 14px;
-}
-window.dm-dialogo.gurim-janela.csd .titlebar, window.dm-dialogo.gurim-janela.csd headerbar {
-    background: none; border: none; box-shadow: none;
+/* O GTK chama a caixa de "dialog" ou "messagedialog", nunca de "window": por isso as regras usam só a classe. A barra e o corpo têm de ser opacos
+   e da mesma cor. A caixa avisa ao compositor que é opaca, e uma barra translúcida saía com outro tom e com defeito nos cantos. */
+dialog, messagedialog, window.dialog, .dm-dialogo { background-color: @m_opaco; background-image: none; color: @m_texto; }
+dialog .dialog-vbox, messagedialog .dialog-vbox, window.dialog .dialog-vbox, .dm-dialogo > box, .dm-dialogo .dialog-action-area { background: none; }
+dialog.csd .titlebar, dialog.csd headerbar, messagedialog.csd .titlebar, messagedialog.csd headerbar, .dm-dialogo.csd .titlebar, .dm-dialogo.csd headerbar {
+    background-color: @m_opaco; background-image: none; border: none; box-shadow: none; min-height: 48px; padding: 0 12px;
 }
 window.popup, window.popup decoration { background: transparent; box-shadow: none; border-radius: 8px; }
 menu, .menu, .context-menu { background-color: @dm_menu; background-image: none; color: @m_texto; border: 1px solid @m_linha2; border-radius: 8px; padding: 6px; }
@@ -51,14 +47,6 @@ button.text-button.suggested-action { background-color: @m_destaque; border-colo
 _feito = {"cores": None}
 
 
-def _fundo_dialogos():
-    # Uma superfície contínua para a barra e o corpo, também no tema claro.
-    fundo = AP.fundo_em_uso()
-    alpha = getattr(AP, "FECHADO", {}).get(fundo, 1.0)
-    css = f"window.dm-dialogo.gurim-janela.csd {{ background: alpha(@m_opaco, {alpha}); }}"
-    _feito["dialogos"].load_from_data(css.encode())
-
-
 def _cores(*_):
     escuro = M.escuro()
     _feito["cores"].load_from_data((
@@ -72,11 +60,6 @@ def ligar(css=""):
     if _feito["cores"] is None:
         M.aplicar(None)
         _feito["cores"] = Gtk.CssProvider()
-        if AP is not None and hasattr(AP, "ao_mudar_fundo"):
-            _feito["dialogos"] = Gtk.CssProvider()
-            Gtk.StyleContext.add_provider_for_screen(tela, _feito["dialogos"], Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 3)
-            AP.ao_mudar_fundo(_fundo_dialogos)
-            _fundo_dialogos()
         base = Gtk.CssProvider()
         base.load_from_data(BASE.encode())
         Gtk.StyleContext.add_provider_for_screen(tela, base, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION - 1)

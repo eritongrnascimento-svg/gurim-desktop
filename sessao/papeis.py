@@ -167,6 +167,16 @@ class Apresentacao:
         if novo[2]:
             self.proxima()
 
+    def adiantar(self):
+        """Com o slideshow ligado, "próximo" passa a foto agora e recomeça a contagem."""
+        if not self.estado[2]:
+            return False
+        self.vez += 1
+        if self.relogio:
+            GLib.source_remove(self.relogio)
+        self.proxima()
+        return True
+
     def proxima(self):
         self.relogio = 0
         pasta, segundos, _ = self.estado

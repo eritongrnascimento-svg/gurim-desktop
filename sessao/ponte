@@ -9,6 +9,8 @@ from gi.repository import Gio, GLib
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
 import ilharc, posicoes  # noqa: E402
+import ponteiros  # noqa: E402
+import tile  # noqa: E402
 
 SOQUETE = os.environ.get("UMBRIEL_SOCKET", "")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -153,7 +155,32 @@ def destaque():
     cor = re.search(r"^AccentColor=(\d{1,3}),(\d{1,3}),(\d{1,3})", ler("kdeglobals"), re.M) if do_sistema else None
     if cor and all(int(c) < 256 for c in cor.groups()):
         return "#%02X%02X%02X" % tuple(int(c) for c in cor.groups())
-    return "#1F3F8F" if ler("gurim/tema").strip() == "claro" else "#F6B800"
+    return "#F6B800" if escuro() else "#1F3F8F"
+
+
+def aparencia():
+    fonte = Gio.SettingsSchemaSource.get_default()
+    return Gio.Settings.new("org.gnome.desktop.interface") if fonte and fonte.lookup("org.gnome.desktop.interface", True) else None
+
+
+def escuro():
+    """O mesmo claro ou escuro que os apps veem. Vale também quando o tema está no automático."""
+    g = aparencia()
+    esquema = g.get_string("color-scheme") if g else ""
+    return esquema != "prefer-light" if esquema in ("prefer-light", "prefer-dark") else ler("gurim/tema").strip() != "claro"
+
+
+def barra_escura():
+    """Quem recebe a barra do sistema é quase sempre app do KDE, que usa as cores do kdeglobals: a barra acompanha o app."""
+    m = re.search(r"^\[Colors:Window\]\n(?:(?!\[).*\n)*?BackgroundNormal=(\d{1,3}),(\d{1,3}),(\d{1,3})", ler("kdeglobals"), re.M)
+    if not m:
+        return escuro()
+    r, g, b = (int(v) for v in m.groups())
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 127.5
+
+
+# A barra de quem não desenha a própria: a mesma cor da janela dos apps do Gurim.
+BARRA = {True: ("#0A1430FF", "#0A1430FF", "#E8ECF6FF", "#E8ECF694"), False: ("#F3F4F8FF", "#F3F4F8FF", "#0C1A42FF", "#0C1A42A8")}
 
 
 def avisar_systemd():
@@ -198,6 +225,7 @@ def toml(v):
 # Só estas famílias de ajustes: o painel não troca caminhos, efeitos nem regras do compositor.
 ACEITA = re.compile(r'(output\."[\w .:-]+"|input|animation|layout|appearance|keybinds)\.[\w."+-]+')
 LADO = "appearance.title_bar.button_position"
+FRACAO = "layout.master.default_width_fraction"
 PAINEL, GUARDADO = os.path.join(CONF, "gurim-desktop/painel.json"), os.path.join(CONF, "gurim-desktop/ponte.json")
 ESPERA = 60  # segundos até perguntar de novo de um programa que continua parado
 AQUI = os.path.dirname(os.path.realpath(__file__))
@@ -546,6 +574,13 @@ class Ponte:
         self.agendado = False
         self.saindo = None
         self.visual_em_uso = None
+        self.barra_em_uso = None
+        self.aparencia = aparencia()
+        if self.aparencia:
+            self.aparencia.connect("changed::color-scheme", lambda *_: GLib.timeout_add(120, self.painel_mudou))
+        self.teclas_tile = {}  # os atalhos do Tile postos agora
+        self.arranjo = tile.layout(painel("tile"))
+        self.fracao = painel("compositor").get(FRACAO)
         self.vigias = []
         self.postos = {}
         self.lado_gtk = None
@@ -717,7 +752,7 @@ class Ponte:
         elif op == "mosaicLayout" and p.get("layout") in LAYOUTS:
             self.modo_na_tela(p["screen"], LAYOUTS[p["layout"]])
         elif op == "mosaicTiling":
-            self.modo_na_tela(p["screen"], "dwindle" if p.get("on") is True else "stacking")
+            self.modo_na_tela(p["screen"], tile.layout(painel("tile")) if p.get("on") is True else "stacking")
         elif op == "mosaicAll":
             self.modo("tile" if p.get("on") is True else "tradicional")
         elif op == "monocle":
@@ -734,8 +769,10 @@ class Ponte:
         if ler("gurim/acabamento").strip() == "opaco":
             novo["appearance.blur.enabled"] = False
         lado = novo.get(LADO, "right")
+        if lado == "left":  # do título para a beirada: na esquerda fica fechar, minimizar e maximizar, como no resto do Gurim OS
+            novo.setdefault("appearance.title_bar.buttons", ["maximize", "minimize", "close"])
         if lado != self.lado_gtk:
-            layout = "close,maximize,minimize:" if lado == "left" else ":minimize,maximize,close"
+            layout = "close,minimize,maximize:" if lado == "left" else ":minimize,maximize,close"
             try:
                 preferencias = Gio.Settings.new("org.gnome.desktop.wm.preferences")
                 if preferencias.get_string("button-layout") == layout or preferencias.set_string("button-layout", layout):
@@ -756,6 +793,19 @@ class Ponte:
             self.prova = {}
             self.mudadas = {}
             self.guardar()
+        if not ponteiros.pasta(novo.get(ponteiros.CHAVE)):
+            novo.pop(ponteiros.CHAVE, None)
+        tam = novo.get("input.cursor.size")
+        seta = (ponteiros.escolhido(novo), tam if type(tam) is int and 12 <= tam <= 128 else ponteiros.tamanho_do_plasma())
+        if seta != getattr(self, "seta", None):
+            self.seta = seta
+            ponteiros.avisar(*seta)
+            ponteiros.ambiente(*seta)
+        # Sem escolha, o compositor usa o ponteiro com que a sessão começou, que pode ser outro.
+        if os.environ.get("XCURSOR_THEME", seta[0]) != seta[0]:
+            novo.setdefault(ponteiros.CHAVE, seta[0])
+        if os.environ.get("XCURSOR_SIZE", str(seta[1])) != str(seta[1]):
+            novo.setdefault("input.cursor.size", seta[1])
         for k in [k for k in self.postos if k not in novo]:
             compositor({"cmd": "config-unset", "args": [k]})
             del self.postos[k]
@@ -764,7 +814,13 @@ class Ponte:
             if self.postos.get(k, self) != v:
                 if compositor({"cmd": "config-set", "args": [k, toml(v)]}) is not None:
                     self.postos[k] = v
+        self.tile_mudou()
         self.visual()
+        barra = BARRA[barra_escura()]
+        if barra != self.barra_em_uso:
+            self.barra_em_uso = barra
+            for nome, cor in zip(("background", "background_unfocused", "text", "text_unfocused"), barra):
+                compositor({"cmd": "config-set", "args": ["colors.title_bar." + nome, f'"{cor}"']})
         self.luz.ajustar(painel("luz"))
         self.quieto.ajustar(painel("avisos"))
         self.botao_visao.por(painel("visao").get("botao") or "dock")
@@ -781,7 +837,7 @@ class Ponte:
             d = {}
         d = d if isinstance(d, dict) else {}
         telas = d.get("telas")
-        return {"telas": {k: v for k, v in telas.items() if v in ("esta", "estender", "outra")} if isinstance(telas, dict) else {}, "botoes": d.get("botoes")}
+        return {"telas": {k: v for k, v in telas.items() if v in ("esta", "estender", "outra")} if isinstance(telas, dict) else {}, "botoes": d.get("botoes"), "tile_visto": d.get("tile_visto") is True}
 
     def guardar(self):
         gravar(GUARDADO, self.guardado)
@@ -791,13 +847,14 @@ class Ponte:
         """O app Layout muda o lado no kwinrc. Só uma mudança lá entra no painel.json: o que o painel gravou depois continua valendo."""
         c = configparser.RawConfigParser(strict=False, delimiters=("=",))
         c.optionxform = str
-        try:
-            with open(os.path.join(CONF, "kwinrc"), encoding="utf-8", errors="replace") as f:
-                c.read_string(f.read())
-        except OSError:
-            pass
-        except configparser.Error:
-            return  # gravação pela metade: o arquivo avisa de novo
+        for arquivo in ("/etc/xdg/kwinrc", os.path.join(CONF, "kwinrc")):  # o padrão do sistema e, por cima, o da pessoa
+            try:
+                with open(arquivo, encoding="utf-8", errors="replace") as f:
+                    c.read_string(f.read())
+            except OSError:
+                pass
+            except configparser.Error:
+                return  # gravação pela metade: o arquivo avisa de novo
         d = c["org.kde.kdecoration2"] if c.has_section("org.kde.kdecoration2") else {}
         agora = [d.get("ButtonsOnLeft"), d.get("ButtonsOnRight")]
         antes = self.guardado["botoes"]
@@ -806,7 +863,7 @@ class Ponte:
         self.guardado["botoes"] = agora
         self.guardar()
         lado = "left" if "X" in (agora[0] or "") else "right"
-        if antes is None and (lado == "right" or LADO in painel("compositor")):  # primeira vez: a escolha do painel já existia
+        if antes in (None, [None, None]) and (lado == "right" or LADO in painel("compositor")):  # primeira vez: a escolha do painel já existia
             return
         try:
             with open(PAINEL, encoding="utf-8") as f:
@@ -971,19 +1028,61 @@ class Ponte:
 
         Segue o que está na tela, e não quem mudou: vale para o botão da Ilha, o atalho, o menu da área de trabalho ou um só monitor.
         """
-        tile = any(a["active"] and a["layout"] != "stacking" for a in self.areas)
-        cor = destaque() if tile else ""
+        self.atalhos_do_tile()
+        ligado = any(a["active"] and a["layout"] != "stacking" for a in self.areas)
+        self.primeira_vez(ligado)
+        cor = destaque() if ligado else ""
         gosto = painel("tile")
         vao, borda = gosto.get("vao", 8), gosto.get("borda") is not False
         vao = str(vao) if isinstance(vao, int) and 0 <= vao <= 100 else "8"
-        if (tile, cor, vao, borda) == self.visual_em_uso:
+        if (ligado, cor, vao, borda) == self.visual_em_uso:
             return
-        self.visual_em_uso = (tile, cor, vao, borda)
-        ajustes = [("layout.gap", vao if tile else "0"), ("appearance.border_width", "2" if tile and borda else "0"), ("appearance.outer_border_width", "3" if tile and borda else "0")]
-        if tile:
+        self.visual_em_uso = (ligado, cor, vao, borda)
+        ajustes = [("layout.gap", vao if ligado else "0"), ("appearance.border_width", "2" if ligado and borda else "0"), ("appearance.outer_border_width", "3" if ligado and borda else "0")]
+        if ligado:
             ajustes += [("colors.border.focused", f'"{cor}FF"'), ("colors.border.outer", f'"{cor}59"'), ("colors.border.unfocused", f'"{cor}40"')]
         for chave, valor in ajustes:
             compositor({"cmd": "config-set", "args": [chave, valor]})
+
+    def atalhos_do_tile(self):
+        """Super + setas e Super + T mudam de função só enquanto a tela em uso está no Tile. O atalho que a pessoa mudou no painel fica como ela quer."""
+        na_tela = any(a["focused"] and a["layout"] != "stacking" for a in self.areas)
+        quer = {k: v for k, v in ((f'keybinds."{t}"', a) for t, a in tile.ATALHOS.items()) if k not in self.postos} if na_tela else {}
+        if quer == self.teclas_tile:
+            return
+        for k in self.teclas_tile:
+            if k not in quer and k not in self.postos:
+                compositor({"cmd": "config-unset", "args": [k]})
+        for k, v in quer.items():
+            if self.teclas_tile.get(k) != v:
+                compositor({"cmd": "config-set", "args": [k, toml({"action": v, "repeat": v != "window-toggle-floating"})]})
+        self.teclas_tile = quer
+
+    def tile_mudou(self):
+        """Arranjo, botões e janelas soltas escolhidos no painel. Trocar o arranjo não liga o Tile."""
+        gosto = painel("tile")
+        try:
+            tile.gravar_regras(gosto)
+        except OSError as e:
+            print("tile:", e, file=sys.stderr)
+        arranjo, fracao = tile.layout(gosto), self.postos.get(FRACAO)
+        ligado = ler("gurim-desktop/modo").strip() == "tile"
+        if arranjo != self.arranjo:
+            self.arranjo = arranjo
+            if ligado:
+                self.modo("tile")
+        if fracao != self.fracao:  # o ajuste do compositor só vale para áreas novas; a que está na tela muda junto
+            self.fracao = fracao
+            if any(a["focused"] and a["layout"] == "master" for a in self.areas):
+                acao("window-set-primary-extent", fraction=fracao or .55)
+
+    def primeira_vez(self, ligado):
+        """Uma vez só: os atalhos do Tile e como voltar."""
+        if not ligado or self.guardado.get("tile_visto"):
+            return
+        self.guardado["tile_visto"] = True
+        self.guardar()
+        self.avisar("tile", ["tile"], lambda x: self.abrir_painel("tile") if x == "ajustes" else self.modo("tradicional") if x == "tradicional" else None)
 
     def focar_tela(self, nome):
         if not any(t["name"] == nome and t["focused"] for t in self.telas):
@@ -996,17 +1095,13 @@ class Ponte:
 
     def modo(self, qual):
         """Troca todas as áreas de trabalho e guarda a escolha para a próxima entrada."""
-        layout = "dwindle" if qual == "tile" else "stacking"
+        layout = tile.layout(painel("tile")) if qual == "tile" else "stacking"
         if compositor({"cmd": "config-set", "args": ["layout.mode", f'"{layout}"']}) is None:
             return
         os.makedirs(os.path.dirname(MODO), exist_ok=True)
         with open(MODO + ".novo", "w", encoding="utf-8") as f:
             f.write(qual + "\n")
         os.replace(MODO + ".novo", MODO)
-
-    def alternar_modo(self):
-        atual = next((a["layout"] for a in self.areas if a["focused"]), "stacking")
-        self.modo("tile" if atual == "stacking" else "tradicional")
 
     # ---- áreas de trabalho ----
     def da_tela(self):
@@ -1261,7 +1356,7 @@ class Ponte:
                     self.avisar_otimizador(quem, tipo, quais)
 
     def atalho(self, nome):
-        feito = {"Overview": lambda: acao("overview-toggle"), "Edit Tiles": self.alternar_modo,
+        feito = {"Overview": lambda: acao("overview-toggle"), "Edit Tiles": lambda: self.abrir_painel("tile"),
                  "Expose": lambda: acao("overview-toggle", mode="spread"), "Show Desktop": lambda: acao("workspace-toggle-show-desktop"),
                  "Grid View": lambda: acao("overview-toggle")}.get(nome)
         if feito:
