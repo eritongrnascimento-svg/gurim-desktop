@@ -1,0 +1,13 @@
+Package: gurim-safe
+Version: 0.1.0~alfa1
+Section: utils
+Priority: optional
+Architecture: all
+Depends: gir1.2-gtk-3.0, gurim-comum (>= 1.0.4), libpam-modules, libpam-runtime, python3 (>= 3.12), python3-cryptography (>= 44), python3-gi, python3-gi-cairo, python3-pykeepass (>= 4.1), python3-pyotp, python3-zxcvbn, systemd
+Recommends: gir1.2-gtklayershell-0.1, gurim-desktop
+Maintainer: Gurim OS <contato@gurimos.cloud>
+Homepage: https://gurimos.cloud
+Description: Gurim Safe, o cofre de senhas do Gurim OS
+ Guarda as senhas da pessoa e as dos programas em arquivos KDBX 4, o mesmo
+ formato do KeePass, só neste computador. No Gurim Desktop atende os programas
+ no lugar do GNOME Keyring e do KWallet, sem apagar nem mudar o que há neles.

@@ -1,0 +1,9 @@
+Name: Gurim Safe: abrir o cofre junto com a entrada
+Default: yes
+Priority: 0
+Auth-Type: Additional
+Auth:
+	optional	pam_exec.so quiet expose_authtok seteuid /usr/lib/gurim-safe/entrada
+Password-Type: Additional
+Password:
+	optional	pam_exec.so quiet expose_authtok seteuid /usr/lib/gurim-safe/entrada

@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -I
+"""No lugar da janela: responde o que o teste mandou em $RESPOSTA e anota o que foi pedido."""
+import json, os, sys, time
+sys.path.insert(0, os.environ["GURIM_SAFE_FONTE"])
+d = os.environ["TESTE_DIR"]; p = json.loads(sys.stdin.read() or "null") if sys.argv[1] == "--pedido" else None
+open(d + "/pedidos", "a").write(json.dumps([sys.argv[1], p]) + "\n"); r = open(d + "/resposta").read().strip()
+if r.startswith("espera"): time.sleep(float(r.split()[1])); r = r.split()[2]
+if r == "cair": os.kill(os.getpid(), 9)
+if sys.argv[1] == "--abrir":
+    from safe import cofre, servico
+    if r == "abrir": servico.falar({"op": "abrir", "codigo": cofre.Chaveiro().abrir("senha")})
+else: print(r)

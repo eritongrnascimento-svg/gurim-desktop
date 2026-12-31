@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  pam-auth-update --package || echo "gurim-safe: o PAM desta máquina foi editado à mão. O cofre vai pedir a senha em vez de abrir com a entrada." >&2
+fi
+exit 0

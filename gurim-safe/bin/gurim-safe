@@ -1,0 +1,6 @@
+#!/usr/bin/python3 -I
+import os
+import sys
+sys.path.insert(0, os.environ.get("GURIM_SAFE_FONTE") or "/usr/lib/gurim-safe")
+from safe.janela import principal  # noqa: E402
+sys.exit(principal(sys.argv[1:]))
