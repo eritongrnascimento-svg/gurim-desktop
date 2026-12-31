@@ -8,7 +8,7 @@ import configparser, json, os, re, shutil, signal, socket, subprocess, sys, thre
 from gi.repository import Gio, GLib
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
-import ilharc  # noqa: E402
+import ilharc, posicoes  # noqa: E402
 
 SOQUETE = os.environ.get("UMBRIEL_SOCKET", "")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -136,14 +136,16 @@ def compositor(pedido):
     return True if ok is None else ok
 
 
+def ler(nome):
+    try:
+        with open(os.path.join(CONF, nome), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
 def destaque():
     """A cor de destaque dos apps do Gurim: a do Gurim ou a que a pessoa escolheu para o sistema."""
-    def ler(nome):
-        try:
-            with open(os.path.join(CONF, nome), encoding="utf-8", errors="replace") as f:
-                return f.read()
-        except OSError:
-            return ""
     try:
         do_sistema = json.loads(ler("gurim/apps.json") or "{}").get("destaque") == "sistema"
     except (ValueError, AttributeError):
@@ -397,7 +399,7 @@ class BotaoDaVisao:
         self.abrir, self.onde, self.con, self.vigia = abrir, None, None, 0
 
     def por(self, onde):
-        if onde not in ("", "ilha", "dock") or onde == self.onde:  # nunca escolhido: nada da Ilha é tocado
+        if onde not in ("off", "ilha", "dock") or onde == self.onde:
             return
         self.onde = onde
         try:
@@ -420,7 +422,7 @@ class BotaoDaVisao:
                 pass
         inicial = inicial[2:]
         gravada = ilharc.ler("dockPinned", None)
-        antes = inicial if gravada is None else [x for x in gravada.split("\n") if x]
+        antes = inicial if gravada in (None, "*") else [x for x in gravada.split("\n") if x]
         depois = [x for x in antes if x != self.ATALHO] + ([self.ATALHO] if dentro else [])
         if dentro and self.ATALHO in antes or depois == antes:
             return
@@ -538,6 +540,7 @@ class Ponte:
         self.con = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.laco = GLib.MainLoop()
         self.janelas, self.telas, self.areas, self.teclado = [], [], [], {}
+        self.aberturas = posicoes.Aberturas(acao)
         self.ultimo = self.ultimas_areas = None
         self.vez = 0           # cada recarga do "script" invalida as perguntas anteriores
         self.agendado = False
@@ -545,13 +548,14 @@ class Ponte:
         self.visual_em_uso = None
         self.vigias = []
         self.postos = {}
+        self.lado_gtk = None
         self.guardado = self.ler_guardado()
         self.vistas = None     # as telas já conhecidas nesta sessão
         self.prova = {}        # escolha de tela ainda não confirmada
         self.mudadas = {}      # tela -> ligada ou desligada pela ponte, por cima do painel
         self.avisos = {}       # aviso aberto -> processo
         self.calados = {}      # programa parado em que a pessoa preferiu esperar -> até quando
-        for nome in ("gurim/apps.json", "gurim/tema", "kdeglobals", "kwinrc", "gurim-desktop/painel.json"):  # a borda e os ajustes mudam na hora
+        for nome in ("gurim/apps.json", "gurim/acabamento", "gurim/tema", "kdeglobals", "kwinrc", "gurim-desktop/painel.json"):  # a borda e os ajustes mudam na hora
             try:
                 v = Gio.File.new_for_path(os.path.join(CONF, nome)).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
                 v.connect("changed", lambda *_: GLib.timeout_add(120, self.painel_mudou))
@@ -603,9 +607,11 @@ class Ponte:
             tipo, valor = e.get("event"), e.get("data")
             if tipo == "windows":
                 self.janelas = valor
+                self.aberturas.atualizar(valor, self.areas)
             elif tipo == "outputs":
+                mudou = {t["name"] for t in valor} != {t["name"] for t in self.telas}
                 self.telas = valor
-                GLib.idle_add(self.ver_telas)
+                GLib.idle_add(self.painel_mudou if mudou else self.ver_telas)
             elif tipo == "workspaces":
                 self.areas = valor
             elif tipo == "keyboard_layout":
@@ -723,6 +729,27 @@ class Ponte:
         """Aplica o painel.json: só o que mudou. Um valor que o compositor recusa fica de fora sozinho."""
         self.lado_dos_botoes()
         novo = {k: v for k, v in painel("compositor").items() if ACEITA.fullmatch(k)}
+        # O acabamento pode mudar depois do login. No translúcido o motor
+        # continua disponível para os aplicativos que pedem vidro.
+        if ler("gurim/acabamento").strip() == "opaco":
+            novo["appearance.blur.enabled"] = False
+        lado = novo.get(LADO, "right")
+        if lado != self.lado_gtk:
+            layout = "close,maximize,minimize:" if lado == "left" else ":minimize,maximize,close"
+            try:
+                preferencias = Gio.Settings.new("org.gnome.desktop.wm.preferences")
+                if preferencias.get_string("button-layout") == layout or preferencias.set_string("button-layout", layout):
+                    self.lado_gtk = lado
+            except GLib.Error as erro:
+                print("botões GTK:", erro.message, file=sys.stderr)
+        # Um índice além da última área apenas seleciona a última no Umbriel.
+        # Garanta os quatro atalhos desde o primeiro login, sem sobrepor uma
+        # quantidade fixa escolhida no painel ou a configuração manual.
+        if not os.path.isfile(os.path.join(CONF, "gurim-desktop/umbriel.toml")):
+            for t in self.telas:
+                k = f'output."{t["name"]}".'
+                if ACEITA.fullmatch(k + "min_workspaces") and novo.get(k + "workspaces", "dynamic") == "dynamic":
+                    novo.setdefault(k + "min_workspaces", 4)
         ligar = lambda d: {k: v for k, v in d.items() if k.startswith("output.") and k.endswith(".enabled")}  # noqa: E731
         if self.vistas is not None and ligar(novo) != ligar(self.postos):  # mexeu nas telas pelo painel: vale o painel
             self.guardado["telas"] = {}
@@ -733,14 +760,14 @@ class Ponte:
             compositor({"cmd": "config-unset", "args": [k]})
             del self.postos[k]
         # Os idiomas vêm antes das variantes, e as telas antes do resto: um depende do outro.
-        for k, v in sorted(novo.items(), key=lambda i: (not i[0].startswith("output."), i[0])):
+        for k, v in sorted(novo.items(), key=lambda i: (not i[0].startswith("output."), i[0].endswith(".min_workspaces"), i[0])):
             if self.postos.get(k, self) != v:
-                self.postos[k] = v
-                compositor({"cmd": "config-set", "args": [k, toml(v)]})
+                if compositor({"cmd": "config-set", "args": [k, toml(v)]}) is not None:
+                    self.postos[k] = v
         self.visual()
         self.luz.ajustar(painel("luz"))
         self.quieto.ajustar(painel("avisos"))
-        self.botao_visao.por(painel("visao").get("botao"))
+        self.botao_visao.por(painel("visao").get("botao") or "dock")
         self.ver_telas()
         return False
 
@@ -995,7 +1022,24 @@ class Ponte:
     def ir_para(self, ident):
         for a in self.areas:
             if a["id"] == ident:
-                acao("workspace-switch", index=a["index"], output=a["output"])
+                return acao("workspace-switch", workspace=a["index"], output=a["output"]) is not None
+        return False
+
+    def criar_area(self):
+        """O botão + da Ilha acrescenta uma área na tela em foco antes de selecioná-la."""
+        areas = self.da_tela()
+        if not areas or len(areas) >= 64:
+            return False
+        tela, n = areas[0]["output"], len(areas) + 1
+        k = f'output."{tela}".'
+        fixas = self.postos.get(k + "workspaces", "dynamic")
+        if not isinstance(fixas, int) and fixas != "dynamic":
+            return False
+        chave = k + ("workspaces" if isinstance(fixas, int) else "min_workspaces")
+        if not ACEITA.fullmatch(chave) or compositor({"cmd": "config-set", "args": [chave, str(n)]}) is None:
+            return False
+        self.postos[chave] = n
+        return acao("workspace-switch", workspace=n, output=tela) is not None
 
     def sinal_area(self, nome, args):
         self.con.emit_signal(None, "/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager", nome, args)
@@ -1061,11 +1105,14 @@ class Ponte:
         elif metodo in ("isEffectSupported", "loadEffect"):
             saida = GLib.Variant("(b)", (a[0] in ("blur", "wobblywindows"),))
         elif metodo == "createDesktop":
-            acao("workspace-switch", index=min(len(self.da_tela()) + 1, 64))
+            if not self.criar_area():
+                resposta.return_dbus_error("org.freedesktop.DBus.Error.Failed", "Não foi possível criar a área")
+                return
         elif metodo == "currentDesktop":
             saida = GLib.Variant("(i)", (next((n + 1 for n, i, _ in self.lista_areas() if i == self.area_atual()), 1),))
         elif metodo == "setCurrentDesktop":
-            saida = GLib.Variant("(b)", (acao("workspace-switch", index=max(1, min(a[0], 64))) is not None,))
+            areas = self.da_tela()
+            saida = GLib.Variant("(b)", (1 <= a[0] <= len(areas) and self.ir_para(areas[a[0] - 1]["id"]),))
         elif metodo in ("nextDesktop", "previousDesktop"):
             acao("workspace-next" if metodo == "nextDesktop" else "workspace-previous")
         elif metodo == "showDesktop":
@@ -1214,7 +1261,7 @@ class Ponte:
                     self.avisar_otimizador(quem, tipo, quais)
 
     def atalho(self, nome):
-        feito = {"Overview": lambda: acao("overview-toggle", mode="spread"), "Edit Tiles": self.alternar_modo,
+        feito = {"Overview": lambda: acao("overview-toggle"), "Edit Tiles": self.alternar_modo,
                  "Expose": lambda: acao("overview-toggle", mode="spread"), "Show Desktop": lambda: acao("workspace-toggle-show-desktop"),
                  "Grid View": lambda: acao("overview-toggle")}.get(nome)
         if feito:
@@ -1292,8 +1339,8 @@ class Ponte:
 
     def gravar(self, _con, _rem, _cam, _iface, prop, valor):
         if prop == "current":
-            self.ir_para(valor.unpack())
-        return True
+            return self.ir_para(valor.unpack())
+        return False
 
 
 if __name__ == "__main__":

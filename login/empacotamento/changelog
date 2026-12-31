@@ -1,3 +1,29 @@
+gurim-login (0.1.0~beta2.6) resolute; urgency=medium
+
+  * Alinha a versão à do Gurim Desktop.
+
+ -- Gurim OS <contato@gurimos.cloud>  Wed, 30 Dec 2026 23:30:00 +0000
+
+gurim-login (0.1.0~beta2.5) resolute; urgency=medium
+
+  * Mantém a versão do pacote alinhada à do Gurim Desktop.
+
+ -- Gurim OS <contato@gurimos.cloud>  Wed, 30 Dec 2026 13:10:00 +0000
+
+gurim-login (0.1.0~beta2.4) resolute; urgency=medium
+
+  * Acompanha a revisão do Gurim Desktop.
+
+ -- Gurim OS <contato@gurimos.cloud>  Tue, 29 Dec 2026 17:15:26 +0000
+
+gurim-login (0.1.0~beta2.3) resolute; urgency=medium
+
+  * Restaura o seletor de sessões da Beta 1 e a entrada pelo SDDM.
+  * Respeita a escolha explícita de claro ou escuro do Gurim na tela de
+    entrada. No modo automático, continua acompanhando a paleta do sistema.
+
+ -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 20:00:00 -0300
+
 gurim-login (0.1.0~beta1) resolute; urgency=medium
 
   * Primeira beta pública. Sem mudanças desde a alfa 3.

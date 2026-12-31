@@ -14,6 +14,8 @@ GSK_RENDERER = "gl"
 mode = "stacking"
 # No modo Tradicional as janelas encostam nas bordas e umas nas outras. O vão e a borda do modo Tile vêm da "ponte".
 gap = 0
+# A ponte reserva as quatro áreas dos atalhos em cada saída dinâmica.
+# Não inserir uma área vazia antes da primeira janela: isso muda a numeração.
 [layout.stacking]
 drop_zones = true
 [layout.stacking.drop_zone_actions]
@@ -49,7 +51,8 @@ title_align = "left"
 button_position = "right"
 buttons = ["minimize", "maximize", "close"]
 button_size = 14
-button_gap = 10
+button_corner_radius = 7
+button_gap = 14
 button_glyph = "hover"
 [colors.title_bar]
 close = "#E9524AFF"
@@ -72,6 +75,12 @@ physics = true
 [[layer_rule]]
 blur_optimized = false
 blur_popups = true
+# Em modo Tradicional, janelas flutuantes comuns começam no centro da área útil.
+[[window_rule]]
+match.is_dialog = false
+match.is_fullscreen = false
+match.is_maximized = false
+default_position = { x = 0, y = 0, anchor = "center" }
 # Maximizada, a janela ocupa a área toda: sem canto redondo.
 [[window_rule]]
 match.is_maximized = true
@@ -95,19 +104,19 @@ default_pinned = true
 "Mod+L" = { action = "spawn /usr/lib/gurim-desktop/bloquear", repeat = false }
 # Gurim Shell
 # O arquivo existe enquanto o Gurim Teclado mantém a tecla Windows travada (modo jogo).
-"Mod" = "spawn [ -e $XDG_RUNTIME_DIR/gurim-teclado-trava ] || busctl --user call org.gurim.ilha /Ilha org.gurim.IlhaLauncher openLauncher"
+"Mod" = { action = "spawn /usr/lib/gurim-desktop/grade", repeat = false, allow_when_inhibited = true }
 "Mod+V" = { action = "spawn /usr/lib/gurim-desktop/copiados", repeat = false }
 # Os atalhos dos apps do Gurim (Print Screen, Emojis, Monitor...) vêm do próprio app: ver "preparar".
 # Programas
 "Mod+I" = { action = "spawn /usr/lib/gurim-desktop/configuracoes", repeat = false }
 "Mod+P" = { action = "spawn /usr/lib/gurim-desktop/configuracoes telas", repeat = false }
 "Mod+E" = { action = "spawn gio open ~", repeat = false }
-"Mod+Return" = { action = "spawn konsole", repeat = false }
-"Ctrl+Alt+T" = { action = "spawn konsole", repeat = false }
+"Mod+Return" = { action = "spawn /usr/lib/gurim-desktop/comandos/terminal", repeat = false }
+"Ctrl+Alt+T" = { action = "spawn /usr/lib/gurim-desktop/comandos/terminal", repeat = false }
 # Janelas
 "Alt+F4" = { action = "window-close", repeat = false }
-"Alt+Tab" = "window-focus-next"
-"Alt+Shift+Tab" = "window-focus-previous"
+"Alt+Tab" = { action = "window-focus-next", repeat = false, allow_when_inhibited = true }
+"Alt+Shift+Tab" = { action = "window-focus-previous", repeat = false, allow_when_inhibited = true }
 "Mod+Left" = "window-set-region left"
 "Mod+Right" = "window-set-region right"
 "Mod+Up" = { action = "window-toggle-maximize", repeat = false }

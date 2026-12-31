@@ -1,0 +1,13 @@
+#!/bin/sh
+# Só para o atalho do Gurim. O painel original abre na página do sistema,
+# que em Wayland mostra o driver e a NVML, sem os dados da placa.
+app=/usr/bin/nvidia-settings
+if [ "$#" -eq 0 ] && [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x /usr/bin/nvidia-smi ]; then
+    # A opção --page requer o título completo, inclusive o modelo da GPU.
+    # Se o driver não responder, mantenha a tela inicial do aplicativo.
+    if modelo=$(/usr/bin/timeout -k 1 3 /usr/bin/nvidia-smi --id=0 --query-gpu=name --format=csv,noheader,nounits 2>/dev/null) &&
+       [ -n "$modelo" ]; then
+        set -- "--page=GPU 0 - ($modelo)"
+    fi
+fi
+exec "$app" "$@"

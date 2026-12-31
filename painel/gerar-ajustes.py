@@ -83,10 +83,12 @@ tema | Aparência | preferences-color | Tema e cores | Uma escolha só. Vale par
 - restaurar | edit-undo | Refazer o tema do Gurim | Se a aparência ficar misturada | restaurar consertar
 papel | Aparência | preferences-desktop-wallpaper | Papel de parede | Imagem da área de trabalho, do bloqueio e do login. | wallpaper
 - galeria | image-x-generic | Imagens | | fundo foto wallpaper
+- slides | folder-open | Slideshow | Adicionar pasta de imagens | apresentação intervalo papel de parede
 - outra | folder-open | Escolher outra imagem | | arquivo foto fundo
 - login | system-users | Imagem da tela de login | Pede a sua senha | fundo login entrada sddm
 janelas | Aparência | focus-windows | Janelas | Como as janelas abrem, encaixam e se movem. | kwinoptions kwinrules kwindecoration kwineffects kwintabbox kwinscreenedges kwin_effects
 - organizar | view-grid | Modo | Tile põe as janelas lado a lado | tradicional tile mosaico lado
+- posicoes | window-new | Posições e grupos | Salve a posição de um app ou abra vários juntos | grupos salvar organizar posição
 - vao | view-paged | Vão no modo Tile | | espaço gap
 - borda | checkbox-checked | Borda neon no modo Tile | Na cor de destaque | cor contorno
 - lado | view-dual | Lado dos botões | | fechar minimizar maximizar esquerda direita

@@ -17,7 +17,15 @@ except Exception:  # sem ela o painel ainda abre, com fundo de uma cor só
 CSS = """
 dialog, messagedialog, window.dialog, window.dm-dialogo { background: @m_opaco; background-image: none; color: @m_texto; }
 dialog .dialog-vbox, messagedialog .dialog-vbox, window.dialog .dialog-vbox, window.dm-dialogo > box, window.dm-dialogo .dialog-action-area { background: none; }
-messagedialog .titlebar, messagedialog headerbar, window.dm-dialogo headerbar { background: @m_opaco; background-image: none; border: none; border-bottom: 1px solid @m_linha; box-shadow: none; min-height: 40px; padding: 0 12px; }
+messagedialog .titlebar, messagedialog headerbar, window.dm-dialogo headerbar {
+    background: none; border: none; box-shadow: none; min-height: 48px; padding: 0 12px;
+}
+window.dm-dialogo.gurim-janela.csd:not(.maximized):not(.tiled):not(.fullscreen) {
+    border-radius: 14px;
+}
+window.dm-dialogo.gurim-janela.csd .titlebar, window.dm-dialogo.gurim-janela.csd headerbar {
+    background: none; border: none; box-shadow: none;
+}
 window.popup, window.popup decoration { background: transparent; box-shadow: none; border-radius: 8px; }
 menu, .menu, .context-menu { background-color: @dm_menu; background-image: none; color: @m_texto; border: 1px solid @m_linha2; border-radius: 8px; padding: 6px; }
 menu menuitem { min-height: 24px; min-width: 190px; padding: 3px 9px; margin: 0; border: none; border-radius: 4px; background: none; color: @m_texto; text-shadow: none; box-shadow: none; }
@@ -43,6 +51,14 @@ button.text-button.suggested-action { background-color: @m_destaque; border-colo
 _feito = {"cores": None}
 
 
+def _fundo_dialogos():
+    # Uma superfície contínua para a barra e o corpo, também no tema claro.
+    fundo = AP.fundo_em_uso()
+    alpha = getattr(AP, "FECHADO", {}).get(fundo, 1.0)
+    css = f"window.dm-dialogo.gurim-janela.csd {{ background: alpha(@m_opaco, {alpha}); }}"
+    _feito["dialogos"].load_from_data(css.encode())
+
+
 def _cores(*_):
     escuro = M.escuro()
     _feito["cores"].load_from_data((
@@ -56,6 +72,11 @@ def ligar(css=""):
     if _feito["cores"] is None:
         M.aplicar(None)
         _feito["cores"] = Gtk.CssProvider()
+        if AP is not None and hasattr(AP, "ao_mudar_fundo"):
+            _feito["dialogos"] = Gtk.CssProvider()
+            Gtk.StyleContext.add_provider_for_screen(tela, _feito["dialogos"], Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 3)
+            AP.ao_mudar_fundo(_fundo_dialogos)
+            _fundo_dialogos()
         base = Gtk.CssProvider()
         base.load_from_data(BASE.encode())
         Gtk.StyleContext.add_provider_for_screen(tela, base, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION - 1)
@@ -75,9 +96,11 @@ def ligar(css=""):
         Gtk.StyleContext.add_provider_for_screen(tela, p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
-def dialogo(d):
+def dialogo(d, titulo=None):
     """A barra e as cores do Gurim numa caixa de perguntas, com os botões do mesmo lado das outras janelas."""
     barra = Gtk.HeaderBar(show_close_button=True)
+    if titulo:
+        d.set_title(titulo)
     r = Gtk.Label(label=d.get_title())
     r.get_style_context().add_class("dm-titulo-janela")
     barra.set_custom_title(r)

@@ -184,7 +184,9 @@ def atalhos():
             if k.endswith("Alt+Print"):  # com Alt, a tecla Print chega com outro nome
                 achados.setdefault(k[:-5] + "Sys_Req", feito)
     # Meta sozinho é do GurimPad e já está no umbriel.toml.
-    achados.pop("Mod", None)
+    # A importação não deve perder a permissão de trocar de janela em tela cheia.
+    for tecla_reservada in ("Mod", "Alt+Tab", "Alt+Shift+Tab", "Mod+Tab"):
+        achados.pop(tecla_reservada, None)
     return ["[keybinds]"] + [f"{json.dumps(k)} = {{ action = {json.dumps(a)}, repeat = false }}" for k, a in achados.items()] + [""] if achados else []
 
 
@@ -197,14 +199,7 @@ def modo():
 
 
 def vidro():
-    """Os programas que o Plasma deixa em vidro mesmo sem pedirem; no acabamento opaco, nenhum."""
-    try:
-        with open(os.path.join(CONF, "gurim/acabamento"), encoding="utf-8") as f:
-            opaco = f.read().strip() == "opaco"
-    except OSError:
-        opaco = False
-    if opaco:
-        return ["[appearance.blur]", "enabled = false", ""]
+    """A ponte liga e desliga o desfoque conforme o acabamento escolhido na sessão."""
     lista = ini("kwinrc").get("Effect-better-blur-dx", "WindowClasses", fallback="") or VIDRO
     nomes = [n.strip() for n in lista.replace("\\n", "\n").split("\n") if n.strip()]
     return ["[[window_rule]]", "match.app_id = " + json.dumps(["^" + re.escape(n).replace("\\-", "-") + "$" for n in nomes]), "blur = true",

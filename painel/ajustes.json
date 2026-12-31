@@ -544,6 +544,12 @@
     "sub": "",
     "palavras": "fundo foto wallpaper"
    },
+   "slides": {
+    "icone": "folder-open",
+    "titulo": "Slideshow",
+    "sub": "Adicionar pasta de imagens",
+    "palavras": "apresentação intervalo papel de parede"
+   },
    "outra": {
     "icone": "folder-open",
     "titulo": "Escolher outra imagem",
@@ -579,6 +585,12 @@
     "titulo": "Modo",
     "sub": "Tile põe as janelas lado a lado",
     "palavras": "tradicional tile mosaico lado"
+   },
+   "posicoes": {
+    "icone": "window-new",
+    "titulo": "Posições e grupos",
+    "sub": "Salve a posição de um app ou abra vários juntos",
+    "palavras": "grupos salvar organizar posição"
    },
    "vao": {
     "icone": "view-paged",

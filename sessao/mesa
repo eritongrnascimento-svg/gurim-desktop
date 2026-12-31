@@ -15,6 +15,7 @@ gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell as Camada, Pango, PangoCairo  # noqa: E402
 import visual as V  # noqa: E402
+import papeis  # noqa: E402
 
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gurim-desktop")
 PAPEL, ESTADO, MODO = os.path.join(CONF, "papel"), os.path.join(CONF, "mesa.json"), os.path.join(CONF, "modo")
@@ -97,7 +98,7 @@ class Papel:
 
 def erro(pai, texto):
     d = Gtk.MessageDialog(message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.OK, text=texto)
-    d.set_title("Área de trabalho")
+    V.dialogo(d, "Área de trabalho")
     d.connect("response", lambda j, _r: j.destroy())
     d.show()
 
@@ -135,7 +136,7 @@ def abrir_atalho(caminho, confiar=False, arquivos=()):
         if not (confiar or real.st_mode & stat.S_IXUSR or real.st_uid == 0):
             d = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE, text="Confiar neste atalho?",
                                   secondary_text=f"Ele vai rodar: {(app.get_commandline() or '')[:300]}")
-            d.set_title("Área de trabalho")
+            V.dialogo(d, "Área de trabalho")
             d.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Confiar e abrir", Gtk.ResponseType.OK)
             d.set_default_response(Gtk.ResponseType.CANCEL)
             def decidiu(j, r):
@@ -385,6 +386,7 @@ class Mesa:
                 self.vigia.connect("changed", lambda *_: self.reler_logo())
             except GLib.Error as e:
                 print("mesa:", e.message, file=sys.stderr)
+        self.slides = papeis.Apresentacao(self)
         self.vigia_papel = Gio.File.new_for_path(PAPEL).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
         self.vigia_papel.connect("changed", lambda *_: self.reler_papel())
         self.vigia_painel = Gio.File.new_for_path(PAINEL).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
@@ -546,10 +548,15 @@ class Mesa:
             for t in self.telas.values():
                 t.carregar()
 
-    def trocar_papel(self, caminho, tela=""):
+    def trocar_papel(self, caminho, tela="", automatico=False):
         caminho = arquivo_de(caminho)
         if not caminho or not GdkPixbuf.Pixbuf.get_file_info(caminho)[0]:
             return False
+        if not automatico:
+            pasta, segundos, ativo = papeis.ler()
+            if ativo:
+                papeis.salvar(pasta, segundos, False)
+                self.slides.reler()
         self.papel.trocar(caminho, tela)
         for t in self.telas.values():
             t.carregar()
@@ -1075,7 +1082,7 @@ class Tela(Gtk.Window):
     @staticmethod
     def esvaziar():
         d = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE, text="Esvaziar a lixeira?", secondary_text="Tudo o que está nela é apagado e não volta.")
-        d.set_title("Lixeira")
+        V.dialogo(d, "Lixeira")
         d.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Esvaziar", Gtk.ResponseType.OK)
         d.set_default_response(Gtk.ResponseType.CANCEL)
         def foi(j, r):
@@ -1166,10 +1173,10 @@ class Tela(Gtk.Window):
         m.redesenhar()
 
     def terminal(self):
-        for c in (["gurim-terminal", "--nova-janela", "--pasta", self.mesa.pasta], ["konsole", "--workdir", self.mesa.pasta], ["x-terminal-emulator"]):
-            if shutil.which(c[0]):
-                return subprocess.Popen(c, cwd=self.mesa.pasta, start_new_session=True)
-        return erro(None, "Nenhum terminal instalado.")
+        try:
+            return subprocess.Popen(["/usr/lib/gurim-desktop/comandos/terminal"], cwd=self.mesa.pasta, start_new_session=True)
+        except OSError as e:
+            return erro(None, f"Não consegui abrir o terminal padrão: {e.strerror or e}")
 
     def tentar(self, f, *a):
         try:
@@ -1285,10 +1292,10 @@ class Tela(Gtk.Window):
 
     # ---- escolher o papel de parede ----
     def papeis(self):
-        achados = [(os.path.basename(p).replace("Gurim-", ""), p) for p in sorted(glob.glob("/usr/share/wallpapers/*/"[:-1])) if arquivo_de(p)]
-        minhas = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or ""
-        for pasta in sorted(glob.glob(os.path.join(glob.escape(minhas), "*allpaper*"))) if minhas else []:
-            achados = [(os.path.splitext(os.path.basename(f))[0], f) for f in sorted(glob.glob(os.path.join(glob.escape(pasta), "*"))) if f.lower().endswith(IMAGENS)] + achados
+        def galeria():
+            pacotes = [(os.path.basename(p).replace("Gurim-", ""), p) for p in sorted(glob.glob("/usr/share/wallpapers/*")) if arquivo_de(p)]
+            fotos = [(os.path.splitext(os.path.basename(f))[0], f) for f in papeis.pessoais()]
+            return fotos + pacotes
         tela = self.nome() if len(self.mesa.telas) > 1 else ""
         def usar(caminho):
             if not self.mesa.trocar_papel(caminho, tela):
@@ -1321,7 +1328,9 @@ class Tela(Gtk.Window):
             d.connect("response", lambda q, r: usar(q.get_filename()) if r == Gtk.ResponseType.ACCEPT and q.get_filename() else None)
             self.escolhedor = d
             d.show()
-        Grade("Papel de parede", 4, 3, cartao, extra=("Escolher outra imagem", outra)).encher(achados)
+        grade = Grade("Papel de parede", 4, 3, cartao, extra=("Escolher outra imagem", outra))
+        grade.get_child().pack_start(papeis.controles(grade, lambda: grade.encher(galeria())), False, False, 0)
+        grade.encher(galeria())
 
 
 def avisar_systemd():

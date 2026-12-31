@@ -1,0 +1,5 @@
+#!/bin/sh
+# A trava manual e a automática do Gurim Teclado usam o mesmo arquivo de sessão.
+set -eu
+[ ! -e "${XDG_RUNTIME_DIR:?}/gurim-teclado-trava" ] || exit 0
+exec /usr/bin/busctl --user call org.gurim.ilha /Ilha org.gurim.IlhaLauncher openLauncher

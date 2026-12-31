@@ -1,0 +1,169 @@
+#!/usr/bin/python3 -I
+"""Gerencia posições de janelas e grupos do modo Tradicional."""
+import json
+import os
+import socket
+import sys
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gio, Gtk, Pango
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.dont_write_bytecode = True
+import posicoes
+
+
+def pedido(cmd, **campos):
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(2)
+            s.connect(os.environ["UMBRIEL_SOCKET"])
+            s.sendall(json.dumps(dict(cmd=cmd, **campos)).encode() + b"\n")
+            r = json.loads(s.makefile("rb").readline(4 << 20))
+            if "err" in r:
+                return None
+            return True if r.get("ok") is None else r["ok"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def janelas():
+    return pedido("windows") or []
+
+
+def acao(nome, **campos):
+    return pedido("action", action=nome, **campos)
+
+
+class Painel(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Posições e grupos", default_width=690, default_height=460)
+        self.connect("destroy", Gtk.main_quit)
+        self.dados = posicoes.ler()
+        self.linhas = {}
+        self.caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=20)
+        self.add(self.caixa)
+        self.caixa.add(Gtk.Label(label="Organize as janelas no modo Tradicional e marque as que deseja salvar.",
+                                xalign=0, wrap=True))
+        self.lista = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        rolar = Gtk.ScrolledWindow(vexpand=True)
+        rolar.add(self.lista)
+        self.caixa.add(rolar)
+        self.botoes("Atualizar janelas", self.atualizar, "Salvar posições", self.salvar,
+                    "Voltar ao centro", self.esquecer)
+        self.nome = Gtk.Entry(placeholder_text="Nome do grupo", max_length=60)
+        self.caixa.add(self.nome)
+        self.botoes("Salvar grupo", self.criar)
+        self.grupos = Gtk.ComboBoxText()
+        self.caixa.add(self.grupos)
+        self.botoes("Abrir grupo", self.abrir, "Excluir grupo", self.excluir)
+        self.aviso = Gtk.Label(xalign=0, wrap=True)
+        self.caixa.add(self.aviso)
+        self.atualizar()
+        self.listar()
+        self.show_all()
+
+    def botoes(self, *pares):
+        linha = Gtk.Box(spacing=8)
+        for nome, funcao in zip(pares[::2], pares[1::2]):
+            botao = Gtk.Button(label=nome)
+            botao.connect("clicked", lambda _, f=funcao: f())
+            linha.add(botao)
+        self.caixa.add(linha)
+
+    def atualizar(self):
+        for filho in self.lista.get_children():
+            filho.destroy()
+        self.linhas.clear()
+        apps = [a for a in Gio.AppInfo.get_all() if a.should_show()]
+        telas = pedido("outputs") or []
+        areas = {a["id"] for a in pedido("workspaces") or [] if a["layout"] == "stacking"}
+        for j in janelas():
+            nome = j.get("app_id")
+            if not posicoes.normal(j) or j["workspace"] not in areas or nome in self.linhas or j["pid"] == os.getpid() or nome == "posicoes":
+                continue
+            desktop = posicoes.atalho(j, apps)
+            try:
+                pos = posicoes.registrar(j, telas, desktop)
+            except StopIteration:
+                continue
+            linha = Gtk.Box(spacing=8, margin=6)
+            marca = Gtk.CheckButton()
+            linha.add(marca)
+            titulo = Gtk.Label(label=j["title"] or nome, xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+            titulo.set_tooltip_text(nome)
+            linha.add(titulo)
+            if nome in self.dados["apps"]:
+                linha.add(Gtk.Label(label="Salva"))
+            for k in ("x", "y"):
+                linha.add(Gtk.Label(label=k.upper()))
+                campo = Gtk.SpinButton.new_with_range(-100000, 100000, 1)
+                campo.set_value(pos[k])
+                campo.connect("value-changed", lambda b, k=k, p=pos: p.update({k: b.get_value_as_int()}))
+                linha.add(campo)
+            self.lista.add(linha)
+            self.linhas[nome] = marca, pos
+        self.lista.show_all()
+        self.aviso.set_text("X e Y em pixels a partir do canto superior esquerdo da área útil." if self.linhas
+                            else "Abra um aplicativo em modo Tradicional e clique em Atualizar janelas.")
+
+    def marcadas(self):
+        return [p for b, p in self.linhas.values() if b.get_active()]
+
+    def guardar(self, texto):
+        try:
+            posicoes.gravar(self.dados)
+        except OSError as e:
+            self.aviso.set_text(str(e))
+            return
+        self.aviso.set_text(texto)
+
+    def salvar(self):
+        itens = self.marcadas()
+        if not itens:
+            return self.aviso.set_text("Marque pelo menos uma janela.")
+        for p in itens:
+            self.dados["apps"][p["app"]] = p.copy()
+        self.guardar("Posições salvas para as próximas aberturas.")
+
+    def esquecer(self):
+        for p in self.marcadas():
+            self.dados["apps"].pop(p["app"], None)
+        self.guardar("As próximas janelas desses aplicativos abrirão no centro.")
+
+    def listar(self, nome=None):
+        self.grupos.remove_all()
+        for grupo in sorted(self.dados["grupos"]):
+            self.grupos.append(grupo, grupo)
+        if not nome or not self.grupos.set_active_id(nome):
+            self.grupos.set_active(0)
+
+    def criar(self):
+        nome = self.nome.get_text().strip()
+        itens = self.marcadas()
+        if not nome or not itens:
+            return self.aviso.set_text("Dê um nome ao grupo e marque as janelas.")
+        if any(not p["desktop"] for p in itens):
+            return self.aviso.set_text("Alguma janela não tem atalho de aplicativo identificado.")
+        self.dados["grupos"][nome] = [p.copy() for p in itens]
+        self.guardar("Grupo salvo.")
+        self.listar(nome)
+
+    def excluir(self):
+        nome = self.grupos.get_active_id()
+        if nome:
+            self.dados["grupos"].pop(nome)
+            self.guardar("Grupo excluído.")
+            self.listar()
+
+    def abrir(self):
+        nome = self.grupos.get_active_id()
+        if nome:
+            self.aviso.set_text("Abrindo o grupo…")
+            posicoes.abrir_grupo(self.dados["grupos"][nome], janelas, acao, lambda erros:
+                self.aviso.set_text("Não consegui abrir " + ", ".join(erros) if erros else "Grupo aberto."))
+
+
+if __name__ == "__main__":
+    painel = Painel()
+    Gtk.main()

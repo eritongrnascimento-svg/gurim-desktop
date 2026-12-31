@@ -1,5 +1,11 @@
 #!/bin/sh
 set -e
+# Recupera a entrada anterior para quem ativou a versão experimental.
+if [ "$1" = configure ] && [ -L /etc/systemd/system/graphical.target.wants/gurim-entrada.service ]; then
+  test -x /usr/bin/sddm
+  ln -sfn /usr/lib/systemd/system/sddm.service /etc/systemd/system/display-manager.service
+  rm -f /etc/systemd/system/graphical.target.wants/gurim-entrada.service
+fi
 # Uma versão nova da tela em uso também passa pela prova.
 if [ "$1" = configure ] && [ -n "$2" ] && [ -e /etc/sddm.conf.d/zz-gurim-login.conf ]; then mkdir -p /var/lib/gurim-login; echo 0 > /var/lib/gurim-login/prova; fi
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then

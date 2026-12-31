@@ -1,3 +1,49 @@
+gurim-desktop (0.1.0~beta2.6) resolute; urgency=medium
+
+  * Ajusta o tamanho das prévias para manter os botões de papel de parede visíveis.
+  * Compartilha a pasta de imagens e o slideshow entre as duas galerias.
+
+ -- Gurim OS <contato@gurimos.cloud>  Wed, 30 Dec 2026 23:30:00 +0000
+
+gurim-desktop (0.1.0~beta2.5) resolute; urgency=medium
+
+  * Exige a Ilha com a correção da Visão geral na dock.
+  * Fornece o ícone do Gurim Desktop para a ficha na loja.
+  * Evita que o histórico substitua uma cópia recente e ignora leituras atrasadas.
+  * Uniformiza as barras dos diálogos e os botões de janela.
+  * Abre os endereços do painel pelo aplicativo registrado.
+  * Aplica mudanças de acabamento na sessão e agrupa ajustes de animação.
+  * Adiciona a seleção de impressoras IPP no painel de configurações.
+
+ -- Gurim OS <contato@gurimos.cloud>  Wed, 30 Dec 2026 13:10:00 +0000
+
+gurim-desktop (0.1.0~beta2.4) resolute; urgency=high
+
+  * Integra o terminal padrão à sessão e arredonda os controles GTK.
+
+ -- Gurim OS <contato@gurimos.cloud>  Tue, 29 Dec 2026 17:15:26 +0000
+
+gurim-desktop (0.1.0~beta2.3) resolute; urgency=high
+
+  * Reserva Alt+Tab e Super durante a tela cheia, respeitando a trava do
+    teclado.
+  * Centraliza janelas no modo Tradicional e permite salvar posições e grupos.
+  * Abre as configurações da NVIDIA na página da GPU em Wayland.
+  * Exige DRM, libinput, sessão e renderização no wlroots e verifica a
+    biblioteca empacotada para impedir a regressão de entrada da beta 2.
+
+  * Seleciona explicitamente o portal WLR quando o Umbriel anuncia o desktop
+    como "umbriel", corrigindo a captura de tela pelo OBS na sessão Gurim.
+  * Mantém uma área de trabalho vazia de reserva para a navegação dinâmica.
+  * Faz o botão claro/escuro da Ilha atualizar a preferência observada pelo
+    portal,
+    sem chamar Plasma/KWin.
+  * Tira o atalho da Visão geral da grade de aplicativos e mantém o botão na
+    dock.
+  * Adiciona escolha do terminal padrão nas Configurações de Aplicativos.
+
+ -- Gurim OS <contato@gurimos.cloud>  Mon, 28 Dec 2026 20:00:00 -0300
+
 gurim-desktop (0.1.0~beta1) resolute; urgency=medium
 
   * Primeira beta pública.
@@ -8,7 +54,8 @@ gurim-desktop (0.1.0~beta1) resolute; urgency=medium
     Print Screen, os Emojis, o Monitor e o Teclado.
   * O Gurim Emojis insere no app que estava aberto, e o que estava copiado
     volta depois.
-  * Gravar e compartilhar a tela funcionam, com uma janela para escolher a tela
+  * Gravar e compartilhar a tela funcionam, com uma janela para escolher a
+    tela
     ou a janela.
   * Abrir e salvar arquivos usa a janela do Gurim Files quando ele é o
     gerenciador padrão.

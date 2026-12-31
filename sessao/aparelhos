@@ -176,9 +176,11 @@ class Descanso:
 
 
 class Copiados:
-    """O que foi copiado. Um app que fecha não leva embora o que a pessoa copiou dele."""
+    """Histórico de texto em memória. Só uma ação explícita pode substituir a seleção."""
     def __init__(self, avisar):
         self.itens, self.avisar = [], avisar
+        self.atual = ""
+        self.versao = 0
         self.vigiar()
 
     def vigiar(self):
@@ -199,25 +201,37 @@ class Copiados:
         if estado is None:
             GLib.timeout_add_seconds(5, self.vigiar)
             return
+        # O dono anterior pode sair antes de o novo anunciar os formatos.
+        # Regravar o histórico nesse intervalo sobrescreve a nova cópia.
+        self.versao += 1
+        self.atual = ""
         if estado == "data":
-            rodar(["wl-paste", "--list-types"], self.tipos)
-        elif estado == "nil" and self.itens:
-            self.por(self.itens[0])
+            versao = self.versao
+            rodar(["wl-paste", "--list-types"], lambda dados: self.tipos(versao, dados))
         fonte.read_line_async(0, None, self.linha)
 
-    def tipos(self, saida):
-        t = saida.decode("utf-8", "replace").split("\n")
-        if "x-kde-passwordManagerHint" not in t and any(x.startswith("text/plain") or x in ("UTF8_STRING", "STRING", "TEXT") for x in t):
-            rodar(["wl-paste", "--no-newline", "--type", "text"], self.veio)
+    def tipos(self, versao, saida):
+        if versao != self.versao:
+            return
+        tipos = saida.decode("utf-8", "replace").splitlines()
+        if any(t in tipos for t in ("x-kde-passwordManagerHint", "text/uri-list", "x-special/gnome-copied-files")):
+            return
+        if any(t.startswith("text/plain") or t in ("UTF8_STRING", "STRING", "TEXT") for t in tipos):
+            rodar(["wl-paste", "--no-newline", "--type", "text"], lambda dados: self.veio(versao, dados))
 
-    def veio(self, dados):
+    def veio(self, versao, dados):
+        if versao != self.versao or len(dados) > 1 << 20:
+            return
         texto = dados.decode("utf-8", "replace").replace("\0", "")
-        if not texto or len(dados) > 1 << 20 or self.itens[:1] == [texto]:
+        self.atual = texto
+        if not texto or self.itens[:1] == [texto]:
             return
         self.itens = [texto] + [i for i in self.itens if i != texto][:19]
         self.avisar()
 
     def por(self, texto):
+        self.versao += 1
+        self.atual = texto
         rodar(["wl-copy", "--type", "text/plain;charset=utf-8"], None, texto.encode())
 
 
@@ -325,7 +339,7 @@ class Aparelhos:
         elif metodo == "HasInhibit":
             saida = V("(b)", (bool(self.descanso.pedidos),))
         elif metodo == "getClipboardContents":
-            saida = V("(s)", (c.itens[0] if c.itens else "",))
+            saida = V("(s)", (c.atual,))
         elif metodo == "getClipboardHistoryMenu":
             saida = V("(as)", (c.itens,))
         elif metodo == "getClipboardHistoryItem":
@@ -334,6 +348,8 @@ class Aparelhos:
             c.por(a[0])
         elif metodo in ("clearClipboardHistory", "clearClipboardContents"):
             c.itens = [] if metodo == "clearClipboardHistory" else c.itens[1:]
+            c.versao += 1
+            c.atual = ""
             rodar(["wl-copy", "--clear"])
             c.avisar()
         elif metodo == "showKlipperPopupMenu":

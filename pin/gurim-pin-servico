@@ -2,13 +2,16 @@
 """Guarda e confere o PIN de entrada. Roda como root, uma vez por conexão, ligado pelo gurim-pin.socket.
 
 Pedido: uma linha JSON. {"acao": "conferir", "usuario": NOME, "pin": PIN}
+        {"acao": "estado", "usuario": NOME}: ligado, espera, desligado, senha ou sem
 Root confere qualquer usuário; os demais, só a si mesmos. O sudo não usa este serviço.
+O PIN vale só para a senha com que foi criado: mudou ou travou a senha, ele para de valer.
 `--definir` e `--apagar` são chamados pelo pkexec, que já confirmou a senha da pessoa.
 """
 import fcntl, hashlib, hmac, json, os, pwd, re, secrets, socket, struct, subprocess, sys, time
 
 PASTA = "/var/lib/gurim-pin"
 TENTATIVAS, ESPERA = 5, 15 * 60
+LIMITE = 20  # Erros seguidos, somando todas as esperas. Só um acerto ou um PIN novo zera.
 FORMATO = re.compile(r"[0-9]{4,12}")
 CUSTO = dict(n=2**15, r=8, p=1, maxmem=64 * 1024 * 1024, dklen=32)
 
@@ -20,6 +23,38 @@ def resumo(pin, sal):
 def fraco(pin):
     passos = {(int(b) - int(a)) % 10 for a, b in zip(pin, pin[1:])}
     return len(passos) == 1 and passos <= {0, 1, 9}
+
+
+def marca_da_senha(uid, sal):
+    """Muda junto com a senha da conta. None: senha travada, vazia ou fora deste PC. A data da troca só guarda o dia, por isso não serve."""
+    nome = pwd.getpwuid(uid).pw_name
+    with open("/etc/shadow", encoding="utf-8") as f:
+        campos = next((l.rstrip("\n").split(":") for l in f if l.startswith(nome + ":")), None)
+    if not campos or len(campos) < 3 or not campos[1].startswith("$"):
+        return None
+    return hashlib.sha256(sal + "\0".join(campos[1:3]).encode()).hexdigest()
+
+
+def situacao(uid, d):
+    if d.get("desligado"):
+        return "desligado"
+    marca = marca_da_senha(uid, bytes.fromhex(d["sal"]))
+    # Um PIN da beta 1 não tem a marca: precisa ser criado de novo.
+    if not marca or not hmac.compare_digest(marca, d.get("senha", "")):
+        return "senha"
+    # Relógio adiantado e depois corrigido não pode prender o PIN para sempre.
+    if d["erros"] >= TENTATIVAS and 0 <= time.time() - d["ultimo"] < ESPERA:
+        return "espera"
+    return "ligado"
+
+
+def estado(uid):
+    try:
+        with open(f"{PASTA}/{uid}", encoding="utf-8") as f:
+            fcntl.flock(f, fcntl.LOCK_SH)
+            return situacao(uid, json.load(f))
+    except FileNotFoundError:
+        return "sem"
 
 
 def gravar(f, dados):
@@ -40,19 +75,21 @@ def conferir(uid, pin):
     with f:
         fcntl.flock(f, fcntl.LOCK_EX)
         d = json.load(f)
-        agora = time.time()
-        # Relógio adiantado e depois corrigido não pode prender o PIN para sempre.
-        if d["erros"] >= TENTATIVAS and 0 <= agora - d["ultimo"] < ESPERA:
+        if situacao(uid, d) != "ligado":
             return False
         if d["erros"] >= TENTATIVAS:
             d["erros"] = 0
         # O erro é gravado antes da conta: desligar no meio não devolve tentativas.
-        d.update(erros=d["erros"] + 1, ultimo=agora)
+        d.update(erros=d["erros"] + 1, total=d.get("total", 0) + 1, ultimo=time.time())
         gravar(f, d)
         certo = hmac.compare_digest(resumo(pin, bytes.fromhex(d["sal"])), bytes.fromhex(d["resumo"]))
         if certo:
-            d["erros"] = 0
+            d.update(erros=0, total=0)
             gravar(f, d)
+        elif d["total"] >= LIMITE:
+            d.update(desligado=True, resumo="", sal="")
+            gravar(f, d)
+            print("PIN desligado: erros demais. Para religar, crie outro com a senha.", file=sys.stderr)
         return certo
 
 
@@ -66,15 +103,18 @@ def atender():
         if not parte:
             break
         linha += parte
-    ok = False
+    resposta = "nao"
     try:
         p = json.loads(linha)
         alvo = pwd.getpwnam(p["usuario"]).pw_uid
-        if p["acao"] == "conferir" and alvo != 0 and uid in (0, alvo):
-            ok = conferir(alvo, p["pin"])
+        if alvo != 0 and uid in (0, alvo):
+            if p["acao"] == "conferir":
+                resposta = "sim" if conferir(alvo, p["pin"]) else "nao"
+            elif p["acao"] == "estado":
+                resposta = estado(alvo)
     except (ValueError, KeyError, TypeError, OSError) as e:
         print(f"pedido recusado: {type(e).__name__}", file=sys.stderr)
-    s.sendall(b"sim\n" if ok else b"nao\n")
+    s.sendall(resposta.encode() + b"\n")
 
 
 def quem():
@@ -95,8 +135,11 @@ def definir():
         sys.exit("Esse PIN é fácil demais. Evite sequências e números repetidos.")
     os.makedirs(PASTA, mode=0o700, exist_ok=True)
     sal, tmp = secrets.token_bytes(16), f"{PASTA}/.{uid}.novo"
+    marca = marca_da_senha(uid, sal)
+    if not marca:
+        sys.exit("A senha desta conta está travada ou não fica neste PC. O PIN não pode ser usado nela.")
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        gravar(f, {"sal": sal.hex(), "resumo": resumo(pin, sal).hex(), "erros": 0, "ultimo": 0})
+        gravar(f, {"sal": sal.hex(), "resumo": resumo(pin, sal).hex(), "senha": marca, "erros": 0, "total": 0, "ultimo": 0})
     os.replace(tmp, f"{PASTA}/{uid}")
     subprocess.run(["/usr/lib/gurim-pin/pam", "ligar"], check=True)
 

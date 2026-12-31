@@ -2,4 +2,5 @@
 Description=Percebe quando o tema claro ou escuro muda
 
 [Path]
+PathChanged=%E/gurim/tema
 PathChanged=%E/kdeglobals
