@@ -65,4 +65,12 @@ s = nova(); s.gravar("# minha\noutra=1\nescolha=plasma\nescolha=plasma", "etc/gu
 s = nova(); s.definir_padrao("gde"); a = os.stat(s.p("etc/gurim/desktop.conf")).st_mtime_ns; s.definir_padrao("gde"); ok(a == os.stat(s.p("etc/gurim/desktop.conf")).st_mtime_ns, "repetir não regrava")
 s = nova(); s.gravar("segredo\n", "protegido"); os.unlink(s.p("var/lib/sddm/state.conf")); os.symlink(s.p("protegido"), s.p("var/lib/sddm/state.conf")); s.definir_padrao("gde")
 ok(not os.path.islink(s.p("var/lib/sddm/state.conf")) and "segredo" not in s.ler("var/lib/sddm/state.conf") and s.ler("protegido") == "segredo\n", "atalho no lugar do arquivo não leva a leitura nem a gravação para fora")
+X = AMBIENTES["plasma"]["sessoes"][1]
+s = nova(); s.conferir(); ok(not s._escondida(X), "sem escolha feita, o Plasma X11 fica como está")
+s.definir_padrao("gde"); ok(s._escondida(X) and s.visivel("plasma"), "Gurim escolhido: some o Plasma X11, fica o Plasma")
+s.desligar("plasma"); s.ligar("plasma"); ok(s._escondida(X) and s.visivel("plasma"), "ligar o Plasma como alternativa não traz o X11")
+s.definir_padrao("plasma"); ok(not s._escondida(X), "Plasma escolhido: o X11 aparece")
+s = nova(); s.gravar("escolha=gde\n", "etc/gurim/desktop.conf"); s.conferir(); ok(s._escondida(X), "vale também para a escolha feita no instalador")
+os.unlink(s.p("usr/lib/gurim-desktop/bin/umbriel")); s.conferir(); ok(s.visivel("plasma"), "Gurim quebrado: o Plasma continua lá")
+s = nova(); s.gravar("[Desktop Entry]\nExec=/meu\n", L + X); s.definir_padrao("gde"); ok("/meu" in s.ler(L + X), "sessão X11 feita à mão não é tocada")
 print("falhas =", falhas); sys.exit(bool(falhas))

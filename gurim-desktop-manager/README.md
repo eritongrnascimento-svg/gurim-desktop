@@ -1,10 +1,11 @@
 # Desktop Manager
 
-Instala, liga, desliga e escolhe entre o Gurim Desktop e o KDE Plasma. **Versão alfa 1.**
+Instala, liga, desliga e escolhe entre o Gurim Desktop e o KDE Plasma. **Versão alfa 2.**
 
 - **Desligar:** a área some da tela de entrada e continua instalada. O arquivo do pacote não muda: vai uma cópia com `Hidden=true` para `/usr/local/share`.
 - **Sempre há uma entrada:** o programa nega desligar ou desinstalar a única área que funciona. Ao ligar o PC, `gurim-desktop-manager.service` confere isso de novo.
 - **Desinstalar:** simula antes e para se outro programa fosse sair junto.
+- **Plasma X11:** só aparece na tela de entrada quando o Plasma é o escolhido.
 - **Remover o Desktop Manager:** as duas áreas voltam a aparecer.
 
 `gurim-desktop-manager --primeiro` abre a escolha do primeiro uso. `--apps` abre só os apps do Gurim.
