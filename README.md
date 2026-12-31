@@ -25,7 +25,7 @@ O instalador:
 
 Depois, reinicie e escolha **Gurim Desktop (GDE)** na tela de login.
 
-Outras opções: `--sem-login` (não troca a tela de login), `--estado` e `--remover`.
+Outras opções: `--sem-login` (não troca a tela de login), `--de-novo` (reinstala por cima), `--estado` e `--remover`.
 
 A beta **não se atualiza sozinha**. Para atualizar, baixe o instalador de novo e rode.
 
@@ -34,6 +34,13 @@ A beta **não se atualiza sozinha**. Para atualizar, baixe o instalador de novo 
 - Escolha a sessão do Plasma na tela de login: ela continua lá.
 - A sessão **Manutenção** abre, depois da senha, um menu para voltar ao login antigo, abrir o terminal, reiniciar ou desligar.
 - Se ninguém conseguir entrar pela tela nova, a de antes volta sozinha ao reiniciar.
+- Sumiu algum app do menu ou da dock? Rode `gurim-desktop-reparar`, sem `sudo`. Ele mostra o que achou, pergunta e conserta, sem apagar apps, arquivos ou senhas. Com `--so-olhar`, só mostra. Quem está na beta 2.7 ou anterior roda assim:
+
+  ```bash
+  curl --proto '=https' -fsSLO https://raw.githubusercontent.com/eritongrnascimento-svg/gurim-desktop/main/reparar.sh
+  bash reparar.sh
+  ```
+
 - `sudo gurim-login voltar` desfaz só a tela de login. `bash instalar.sh --remover` tira tudo.
 
 Relate problemas em [Issues](https://github.com/eritongrnascimento-svg/gurim-desktop/issues). Não coloque senhas nem dados pessoais. Falhas de segurança: veja [SECURITY.md](SECURITY.md).

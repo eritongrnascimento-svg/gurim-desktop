@@ -1,3 +1,10 @@
+gurim-desktop (0.1.0~beta2.8) resolute; urgency=medium
+
+  * Quem usa o zsh, ou um perfil próprio, volta a ver os apps Flatpak no menu e na dock.
+  * Comando novo gurim-desktop-reparar: mostra o que está errado, reinstala o que for preciso e guarda uma cópia das configurações.
+
+ -- Gurim OS <contato@gurimos.cloud>  Thu, 31 Dec 2026 18:00:00 +0000
+
 gurim-desktop (0.1.0~beta2.7) resolute; urgency=medium
 
   * Grava e transmite a tela com até 60 imagens diferentes por segundo no OBS.
