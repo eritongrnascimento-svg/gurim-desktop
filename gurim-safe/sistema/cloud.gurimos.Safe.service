@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=cloud.gurimos.Safe
+Exec=/bin/false
+SystemdService=gurim-safe.service

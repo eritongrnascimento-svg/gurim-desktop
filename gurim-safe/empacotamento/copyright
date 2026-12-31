@@ -1,0 +1,14 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Gurim Safe
+
+Files: *
+Copyright: 2026 Gurim OS
+License: GPL-3+
+ Este programa é software livre: você pode redistribuí-lo e modificá-lo nos termos da
+ GNU General Public License, versão 3 ou posterior. O texto completo está em
+ /usr/share/common-licenses/GPL-3.
+
+Files: usr/share/gurim-safe/icones/*
+Copyright: Lucide Contributors
+License: ISC
+ O texto está em /usr/share/gurim-safe/icones/LICENSE.

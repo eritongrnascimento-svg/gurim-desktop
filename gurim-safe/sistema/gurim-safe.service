@@ -1,0 +1,21 @@
+[Unit]
+Description=Gurim Safe, o cofre de senhas
+Documentation=https://gurimos.cloud
+ConditionPathExists=|%h/.local/share/gurim-safe/chave.json
+ConditionPathExists=|%h/.local/share/gurim-safe/programas.kdbx
+PartOf=graphical-session.target
+After=gnome-keyring-daemon.service dbus.socket
+Before=graphical-session-pre.target gurim-desktop-carteira.service plasma-kwallet-pam.service
+
+[Service]
+Type=dbus
+BusName=cloud.gurimos.Safe
+ExecStart=/usr/lib/gurim-safe/gurim-safed
+ExecStopPost=/usr/lib/gurim-safe/gurim-safed --limpar
+Restart=on-failure
+RestartSec=1
+TimeoutStartSec=30
+TimeoutStopSec=25
+Slice=session.slice
+LimitCORE=0
+UMask=0077

@@ -1,0 +1,146 @@
+#!/usr/bin/python3 -I
+"""Chamado pelo PAM. Na entrada, destranca a chave do cofre com a senha digitada. Na troca da senha do computador, tranca a chave de novo com a nova.
+
+Nunca atrapalha a entrada: o PAM chama como opcional, tudo tem prazo e qualquer erro só faz o cofre pedir a senha depois.
+A senha não vai para arquivo, argumento nem para outro processo.
+"""
+import os
+import sys
+
+SERVICOS = ("sddm", "gurim-login", "gdm-password", "lightdm", "greetd", "login")
+tipo, usuario = os.environ.get("PAM_TYPE"), os.environ.get("PAM_USER")
+if not usuario or os.geteuid() != 0 or not (tipo == "password" or tipo == "auth" and os.environ.get("PAM_SERVICE") in SERVICOS):
+    sys.exit(0)
+
+import ctypes  # noqa: E402
+import json  # noqa: E402
+import pwd  # noqa: E402
+import signal  # noqa: E402
+import socket  # noqa: E402
+import stat  # noqa: E402
+import struct  # noqa: E402
+import syslog  # noqa: E402
+import time  # noqa: E402
+
+BASE = "/run/gurim-safe"
+PRAZO = 60
+
+
+def virar(p):
+    """Daqui em diante com os poderes da pessoa, e só eles: os arquivos lidos são dela."""
+    os.initgroups(p.pw_name, p.pw_gid)
+    os.setresgid(p.pw_gid, p.pw_gid, p.pw_gid)
+    os.setresuid(p.pw_uid, p.pw_uid, p.pw_uid)
+    ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)  # outro programa da conta não lê a memória
+    os.umask(0o077)
+    os.environ.clear()
+    os.environ.update(HOME=p.pw_dir, PATH="/usr/bin:/bin", LANG="C.UTF-8")
+    os.chdir("/")
+    sys.path.insert(0, "/usr/lib/gurim-safe")
+
+
+def pasta_da_pessoa(p):
+    os.makedirs(BASE, mode=0o755, exist_ok=True)
+    s = os.lstat(BASE)
+    if not stat.S_ISDIR(s.st_mode) or s.st_uid != 0 or s.st_mode & 0o022:
+        raise OSError(BASE + " não é confiável")
+    os.chmod(BASE, 0o755)
+    d = f"{BASE}/{p.pw_uid}"
+    try:
+        os.mkdir(d, 0o700)
+    except FileExistsError:
+        s = os.lstat(d)
+        if not stat.S_ISDIR(s.st_mode) or s.st_uid not in (0, p.pw_uid):
+            raise OSError(d + " não é confiável") from None
+    os.chown(d, p.pw_uid, p.pw_gid, follow_symlinks=False)
+    return d
+
+
+def soltar_do_pam():
+    """O PAM não espera pela limpeza."""
+    if os.fork():
+        os._exit(0)
+    os.setsid()
+    n = os.open("/dev/null", os.O_RDWR)
+    for f in (0, 1, 2):
+        os.dup2(n, f)
+    os.closerange(3, 1024)
+
+
+def entrar(p, senha):
+    d = pasta_da_pessoa(p)
+    virar(p)
+    from safe import ajustes as A
+    from safe import cofre as C
+    k = C.Chaveiro()
+    if not os.path.exists(os.path.join(k.dir, "chave.json")) or not A.ler()["entrada"]:
+        return
+    try:
+        codigo = k.abrir(senha)
+    except C.SenhaErrada:
+        syslog.syslog(syslog.LOG_NOTICE, "a senha do cofre é outra: ele vai pedir quando for preciso")
+        return
+    c = os.path.join(d, "chave")
+    C.gravar(c, codigo.encode())
+    meu = os.stat(c).st_ino
+    del codigo, senha
+    soltar_do_pam()
+    signal.alarm(0)
+    fim = time.monotonic() + PRAZO
+    while time.monotonic() < fim:  # o serviço lê e apaga. Se ele não vier, apaga aqui
+        time.sleep(2)
+        try:
+            if os.stat(c).st_ino != meu:
+                return
+        except OSError:
+            return
+    os.unlink(c)
+
+
+def codigo_do_servico(p):
+    """Só o administrador recebe esta resposta. Assim a senha nova não passa por nenhum programa da conta."""
+    c = f"/run/user/{p.pw_uid}/gurim-safe/porta"
+    if not stat.S_ISSOCK(os.lstat(c).st_mode):
+        raise OSError("porta estranha")
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(4)
+    s.connect(c)
+    if struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1] != p.pw_uid:
+        raise OSError("quem responde não é a pessoa")
+    s.sendall(b'{"op": "codigo"}\n')
+    b = b""
+    while not b.endswith(b"\n") and len(b) < 4096 and (d := s.recv(4096)):
+        b += d
+    r = json.loads(b)
+    if not r.get("ok"):
+        raise OSError("o cofre está fechado")
+    return str(r["codigo"])
+
+
+def trocar(p, nova):
+    if not os.path.isdir(f"/run/user/{p.pw_uid}"):
+        return
+    try:
+        codigo = codigo_do_servico(p)
+    except (OSError, ValueError, KeyError) as e:
+        return syslog.syslog(syslog.LOG_NOTICE, f"a senha do cofre continua a antiga: {e}")
+    virar(p)
+    from safe import cofre as C
+    C.Chaveiro().trocar_senha(codigo, nova)  # confere que o código abre este cofre antes de gravar
+
+
+def principal():
+    syslog.openlog("gurim-safe", 0, syslog.LOG_AUTH)
+    signal.signal(signal.SIGALRM, lambda *_: os._exit(0))
+    signal.alarm(10)
+    senha = sys.stdin.buffer.read(4096).split(b"\0", 1)[0].decode("utf-8", "surrogateescape")
+    p = pwd.getpwnam(usuario)
+    if senha and p.pw_uid >= 1000:
+        (entrar if tipo == "auth" else trocar)(p, senha)
+
+
+try:
+    principal()
+except Exception as e:  # só o tipo: a mensagem poderia citar o que foi digitado
+    syslog.syslog(syslog.LOG_WARNING, "não deu certo: " + type(e).__name__)
+sys.exit(0)

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Gurim Safe
+GenericName=Cofre de senhas
+GenericName[en]=Password vault
+Comment=Guarda as suas senhas, só neste computador
+Comment[en]=Keeps your passwords, only on this computer
+Exec=gurim-safe
+Icon=gurim-safe
+Terminal=false
+Categories=Utility;Security;GTK;
+Keywords=senha;senhas;cofre;chave;login;código;password;vault;keepass;
+StartupWMClass=cloud.gurimos.Safe
