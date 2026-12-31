@@ -40,7 +40,16 @@ systemctl --user set-environment "TERMINAL_EMULATOR=$TERMINAL_EMULATOR"
 # A busca acha os ajustes do Gurim, e não os do Plasma.
 antes_conf=$(systemctl --user show-environment | sed -n 's/^XDG_CONFIG_DIRS=//p')
 export XDG_CONFIG_DIRS="/usr/share/gurim-desktop/ajustes:${XDG_CONFIG_DIRS:-/etc/xdg}"
-export XDG_DATA_DIRS="/usr/share/gurim-desktop/ocultar:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+# Quem usa zsh, ou um perfil próprio, pode chegar aqui sem as pastas dos Flatpaks: os apps sumiriam do menu e da dock.
+# Junta o que veio da entrada, o que o systemd do usuário já sabia e as pastas de sempre, sem repetir.
+pastas=/usr/share/gurim-desktop/ocultar
+IFS_antes=$IFS; IFS=:; set -f
+for d in $XDG_DATA_DIRS $antes "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/exports/share" /var/lib/flatpak/exports/share /usr/local/share /usr/share; do
+  d=${d%/}
+  case ":$pastas:" in *":$d:"*) ;; *) [ -z "$d" ] || pastas=$pastas:$d ;; esac
+done
+IFS=$IFS_antes; set +f
+export XDG_DATA_DIRS="$pastas"
 $L/bin/start-umbriel &
 p=$!
 trap 'kill -TERM $p 2>/dev/null' HUP INT TERM

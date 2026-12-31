@@ -5,13 +5,14 @@
 #   bash instalar.sh --sem-login  instala sem trocar a tela de login
 #   bash instalar.sh --estado     mostra o que está instalado
 #   bash instalar.sh --remover    volta à tela de login de antes e remove tudo
+#   bash instalar.sh --de-novo    reinstala por cima, mesmo se já estiver nesta versão
 #   Junto de qualquer uma: --sim  não pergunta antes de começar
 #
 # O Plasma continua instalado e igual. Nada é instalado sem conferir a assinatura oficial do Gurim.
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
-VERSAO=0.1.0-beta2.7
+VERSAO=0.1.0-beta2.8
 REPO=https://github.com/eritongrnascimento-svg/gurim-desktop
 ORIGEM=$REPO/releases/download/v$VERSAO
 DEB=${VERSAO/-/\~}
@@ -116,7 +117,7 @@ instalar() {
   done
   prev=$(apt-get -s --no-remove install "${ARQUIVOS[@]/#/$raiz/}" < /dev/null 2>&1) || para "$(printf 'o sistema não aceita estes pacotes:\n%s' "$(tail -8 <<< "$prev")")"
   ! grep -q '^Remv ' <<< "$prev" || para "a instalação removeria outros programas."
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${ARQUIVOS[@]/#/$raiz/}" < /dev/null || para "a instalação não terminou. A tela de login não foi trocada. Para consertar: sudo apt-get -f install"
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${de_novo[@]}" "${ARQUIVOS[@]/#/$raiz/}" < /dev/null || para "a instalação não terminou. A tela de login não foi trocada. Para consertar: sudo apt-get -f install"
   for p in "${PACOTES[@]}"; do [ "$(versao_de "$p")" = "$DEB" ] || para "o $p não ficou instalado. A tela de login não foi trocada."; done
   if [ "$login" = 1 ] && [ ! -e /etc/sddm.conf.d/zz-gurim-login.conf ]; then
     sudo gurim-login ativar || para "o Gurim Desktop está instalado, mas a tela de login não ligou. A de antes continua valendo."
@@ -136,16 +137,18 @@ Se algo der errado:
   - para remover tudo: bash instalar.sh --remover
 
 Quer entrar com PIN? Rode: gurim-pin definir
+Sumiu algum app do menu ou da dock? Rode: gurim-desktop-reparar
 Problemas e sugestões: $REPO/issues
 FIM
 }
 
 principal() {
   local acao=instalar x
-  sim=0 login=1
+  sim=0 login=1 de_novo=()
   for x in "$@"; do
     case $x in
       --sim) sim=1 ;; --sem-login) login=0 ;;
+      --de-novo) de_novo=(--reinstall) ;;
       --estado) acao=estado ;; --remover) acao=remover ;;
       -h|--ajuda|--help) sed -n '2,/^set /{/^#/!d;s/^# \{0,1\}//;p}' "${BASH_SOURCE[0]:-/dev/null}"; exit 0 ;;
       *) para "não conheço a opção $x. Veja: bash instalar.sh --ajuda" ;;
