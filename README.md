@@ -27,7 +27,7 @@ Depois, reinicie e escolha **Gurim Desktop (GDE)** na tela de login.
 
 Outras opções: `--sem-login` (não troca a tela de login), `--de-novo` (reinstala por cima), `--estado` e `--remover`.
 
-A beta **não se atualiza sozinha**. Para atualizar, baixe o instalador de novo e rode.
+Para atualizar, use o **Gurim Update**: as versões novas chegam pelo repositório do Gurim. O instalador também atualiza.
 
 ## Se algo der errado
 

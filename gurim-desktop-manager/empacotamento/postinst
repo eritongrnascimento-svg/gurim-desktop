@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+case "$1" in
+  configure)
+    if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+    deb-systemd-helper enable gurim-desktop-manager.service >/dev/null || true
+    ;;
+  triggered)
+    /usr/lib/gurim-desktop-manager/aplicar conferir || true
+    ;;
+esac
+exit 0

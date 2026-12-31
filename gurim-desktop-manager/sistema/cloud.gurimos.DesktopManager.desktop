@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop Manager
+GenericName=Áreas de trabalho
+Comment=Instale, ligue, desligue e escolha a área de trabalho do Gurim OS
+Exec=/usr/bin/gurim-desktop-manager
+Icon=gurim-desktop-manager
+Terminal=false
+Categories=Settings;System;
+Keywords=gurim;desktop;plasma;kde;ambiente;área de trabalho;sessão;login;entrada;
+StartupWMClass=cloud.gurimos.DesktopManager
+StartupNotify=true
