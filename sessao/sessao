@@ -52,9 +52,10 @@ for d in $XDG_DATA_DIRS $antes "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/exp
 done
 IFS=$IFS_antes; set +f
 export XDG_DATA_DIRS="$pastas"
+rm -f "$XDG_RUNTIME_DIR/gurim-desktop/abriu"
 $L/bin/start-umbriel &
 p=$!
-trap 'kill -TERM $p 2>/dev/null' HUP INT TERM
+trap 'mandado=1; kill -TERM $p 2>/dev/null' HUP INT TERM
 while kill -0 $p 2>/dev/null; do wait $p; r=$?; done
 # Pacote removido com a sessão aberta: o umbriel-shutdown.target já não existe e o start-umbriel não consegue encerrar.
 # Sem isto o compositor fica solto e a próxima entrada no Plasma perde a Ilha. Parar pelo nome não depende do arquivo.
@@ -73,5 +74,20 @@ systemctl --user unset-environment TERMINAL_EMULATOR XDG_DATA_DIRS XDG_CONFIG_DI
 [ -z "$antes_path" ] || systemctl --user set-environment "PATH=$antes_path"
 [ -z "$antes_conf" ] || systemctl --user set-environment "XDG_CONFIG_DIRS=$antes_conf"
 [ -z "$antes" ] || systemctl --user set-environment "XDG_DATA_DIRS=$antes"
+# O compositor nem chegou a abrir: a pessoa não pode voltar à tela de entrada sem saber por quê. Com o Plasma ativo, entra nele.
+if [ -z "$mandado" ] && [ ! -e "$XDG_RUNTIME_DIR/gurim-desktop/abriu" ]; then
+  echo "gurim-desktop: o compositor não abriu nesta máquina" >&2
+  python3 -I "$L/abriu" falhou
+  if [ -e /usr/share/wayland-sessions/plasma.desktop ] && command -v startplasma-wayland >/dev/null &&
+     ! grep -qsi '^Hidden=true' /usr/local/share/wayland-sessions/plasma.desktop; then
+    echo "gurim-desktop: abro o Plasma no lugar" >&2
+    limpar_portal
+    trap - EXIT HUP INT TERM
+    unset TERMINAL_EMULATOR
+    export PATH="${PATH#"$L/comandos:"}" XDG_DATA_DIRS="${XDG_DATA_DIRS#/usr/share/gurim-desktop/ocultar:}" XDG_CONFIG_DIRS="${antes_conf:-/etc/xdg}"
+    export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE DESKTOP_SESSION=plasma
+    exec startplasma-wayland
+  fi
+fi
 # Sempre 0: o SDDM entende o código 1 como erro de senha e deixa a tela preta, sem voltar à tela de entrada.
 exit 0

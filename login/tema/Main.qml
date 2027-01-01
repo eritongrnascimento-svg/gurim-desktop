@@ -27,7 +27,7 @@ Rectangle {
     // Só existe em "gurim-login testar": na entrada de verdade nada fecha esta tela.
     readonly property bool teste: config.teste === "sim"
     Shortcut { sequence: "Escape"; enabled: tela.teste && !menuSessoes.visible && !menuContas.visible; onActivated: tela.Window.window.close() }
-    property string aviso: ""
+    property string aviso: config["falha_" + conta] === "sim" ? "O Gurim Desktop não conseguiu ligar o vídeo desta máquina." : ""
     color: "#0A1430"
 
     // A abertura continua o voo do carregamento; a saída escurece até a área de trabalho surgir. Quem digita já entra: a senha vale desde o começo.

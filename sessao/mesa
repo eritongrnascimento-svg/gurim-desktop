@@ -16,6 +16,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell as Camada, Pango, PangoCairo  # noqa: E402
 import visual as V  # noqa: E402
 import papeis  # noqa: E402
+import destaque  # noqa: E402
 
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gurim-desktop")
 PAPEL, ESTADO = os.path.join(CONF, "papel"), os.path.join(CONF, "mesa.json")
@@ -389,6 +390,10 @@ class Mesa:
         self.slides = papeis.Apresentacao(self)
         self.vigia_papel = Gio.File.new_for_path(PAPEL).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
         self.vigia_papel.connect("changed", lambda *_: self.reler_papel())
+        self.cor_pedida, self.cor_vista, self.cor_trava = 0, (None, None), threading.Lock()
+        self.vigia_cor = Gio.File.new_for_path(os.path.join(os.path.dirname(CONF), "kdeglobals")).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.vigia_cor.connect("changed", lambda *_: self.colorir())
+        self.colorir()
         self.vigia_painel = Gio.File.new_for_path(PAINEL).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
         self.vigia_painel.connect("changed", lambda *_: self.quais() != self.mostra and self.reler_logo())
         self.barramento()
@@ -547,6 +552,7 @@ class Mesa:
             self.papel = novo
             for t in self.telas.values():
                 t.carregar()
+            self.colorir()
 
     def trocar_papel(self, caminho, tela="", automatico=False):
         caminho = arquivo_de(caminho)
@@ -560,7 +566,30 @@ class Mesa:
         self.papel.trocar(caminho, tela)
         for t in self.telas.values():
             t.carregar()
+        self.colorir()
         return True
+
+    def colorir(self):
+        """A cor de destaque segue o papel de parede da tela principal, quando a pessoa deixou assim. Vale o último pedido."""
+        self.cor_pedida = vez = self.cor_pedida + 1
+        def fazer():
+            with self.cor_trava:
+                try:
+                    if vez != self.cor_pedida or not destaque.do_papel():
+                        return
+                    caminho = self.papel.de(next(iter(self.telas.values())).nome() if len(self.telas) == 1 else "")
+                    marca = (caminho, os.stat(caminho).st_mtime_ns)
+                    if self.cor_vista[0] != marca:
+                        self.cor_vista = (marca, destaque.da_imagem(caminho))
+                    if self.cor_vista[1] and destaque.do_papel():
+                        destaque.aplicar(self.cor_vista[1])
+                except (GLib.Error, OSError, subprocess.SubprocessError) as x:
+                    print("mesa: cor do papel de parede:", x, file=sys.stderr)
+        def comecar():
+            if vez == self.cor_pedida:
+                threading.Thread(target=fazer, daemon=True).start()
+            return False
+        GLib.timeout_add(400, comecar)
 
     def proximo_papel(self, tela=""):
         """A imagem seguinte da pasta escolhida; sem pasta, as da pessoa e depois as do sistema. No fim, volta à primeira."""

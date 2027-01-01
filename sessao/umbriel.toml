@@ -102,6 +102,10 @@ default_focused = true
 default_pinned = true
 title_bar = "off"
 dim_behind = 0.3
+# A janela de abrir e salvar arquivos aparece na frente mesmo com um app em tela cheia. Atrás dele, o app parecia travado.
+[[window_rule]]
+match.app_id = "^(io\\.github\\.gurim\\.Files|xdg-desktop-portal-gtk)$"
+default_focused = true
 # O Gurim Emojis fica por cima do app que recebe o emoji.
 [[window_rule]]
 match.app_id = "^gurim-emojis$"
@@ -109,6 +113,8 @@ default_pinned = true
 [keybinds]
 # Sair e bloquear
 "Ctrl+Alt+Delete" = { action = "spawn /usr/lib/gurim-desktop/sair tudo", repeat = false }
+# O botão de energia do computador pergunta antes: a "ponte" pede ao sistema para não desligar direto.
+"XF86PowerOff" = { action = "spawn /usr/lib/gurim-desktop/sair energia", repeat = false, allow_when_inhibited = true, allow_when_locked = true }
 "Mod+L" = { action = "spawn /usr/lib/gurim-desktop/bloquear", repeat = false }
 # Gurim Shell
 # O arquivo existe enquanto o Gurim Teclado mantém a tecla Windows travada (modo jogo).

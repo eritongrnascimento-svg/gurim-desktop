@@ -1,3 +1,165 @@
+diff --git a/backend/drm/drm.c b/backend/drm/drm.c
+index 674bb70..8e0989e 100644
+--- a/backend/drm/drm.c
++++ b/backend/drm/drm.c
+@@ -26,6 +26,7 @@
+ #include "backend/drm/util.h"
+ #include "render/color.h"
+ #include "types/wlr_output.h"
++#include "util/bo_handle.h"
+ #include "util/env.h"
+ #include "config.h"
+ 
+@@ -55,6 +56,12 @@ bool check_drm_features(struct wlr_drm_backend *drm) {
+ 	if (drmGetCap(drm->fd, DRM_CAP_CURSOR_HEIGHT, &drm->cursor_height)) {
+ 		drm->cursor_height = 64;
+ 	}
++	// VirtualBox announces 64x64 cursors but its device accepts none ("exceed
++	// device max 0"), and then every commit with a cursor fails: black screen
++	drm->no_cursor_plane = drm_fd_is_vmwgfx(drm->fd);
++	if (drm->no_cursor_plane) {
++		wlr_log(WLR_INFO, "vmwgfx: using software cursors");
++	}
+ 
+ 	uint64_t cap;
+ 	if (drmGetCap(drm->fd, DRM_CAP_PRIME, &cap) ||
+@@ -1144,6 +1151,9 @@ static bool drm_connector_set_cursor(struct wlr_output *output,
+ 
+ 	conn->cursor_enabled = false;
+ 	drm_fb_clear(&conn->cursor_pending_fb);
++	if (buffer != NULL && drm->no_cursor_plane) {
++		return false;
++	}
+ 	if (buffer != NULL) {
+ 		bool found = false;
+ 		for (size_t i = 0; i < plane->cursor_sizes_len; i++) {
+diff --git a/backend/drm/fb.c b/backend/drm/fb.c
+index 575f32d..0f448b6 100644
+--- a/backend/drm/fb.c
++++ b/backend/drm/fb.c
+@@ -9,6 +9,7 @@
+ #include "backend/drm/drm.h"
+ #include "backend/drm/fb.h"
+ #include "render/pixel_format.h"
++#include "util/bo_handle.h"
+ 
+ void drm_fb_clear(struct wlr_drm_fb **fb_ptr) {
+ 	if (*fb_ptr == NULL) {
+@@ -103,7 +104,7 @@ static void close_all_bo_handles(struct wlr_drm_backend *drm,
+ 			continue;
+ 		}
+ 
+-		if (drmCloseBufferHandle(drm->fd, handles[i]) != 0) {
++		if (close_bo_handle(drm->fd, handles[i]) != 0) {
+ 			wlr_log_errno(WLR_ERROR, "drmCloseBufferHandle failed");
+ 		}
+ 	}
+diff --git a/backend/drm/legacy.c b/backend/drm/legacy.c
+index 223852e..0223302 100644
+--- a/backend/drm/legacy.c
++++ b/backend/drm/legacy.c
+@@ -9,6 +9,7 @@
+ #include "backend/drm/util.h"
+ #include "render/color.h"
+ #include "types/wlr_output.h"
++#include "util/bo_handle.h"
+ 
+ static bool legacy_fb_props_match(struct wlr_drm_fb *fb1,
+ 		struct wlr_drm_fb *fb2) {
+@@ -180,7 +181,7 @@ static bool legacy_crtc_commit(const struct wlr_drm_connector_state *state,
+ 		int ret = drmModeSetCursor(drm->fd, crtc->id, cursor_handle,
+ 			cursor_width, cursor_height);
+ 		int set_cursor_errno = errno;
+-		if (drmCloseBufferHandle(drm->fd, cursor_handle) != 0) {
++		if (close_bo_handle(drm->fd, cursor_handle) != 0) {
+ 			wlr_log_errno(WLR_ERROR, "drmCloseBufferHandle failed");
+ 		}
+ 		if (ret != 0) {
+diff --git a/include/backend/drm/drm.h b/include/backend/drm/drm.h
+index a8c5e07..24751b2 100644
+--- a/include/backend/drm/drm.h
++++ b/include/backend/drm/drm.h
+@@ -125,6 +125,7 @@ struct wlr_drm_backend {
+ 	struct wlr_session *session;
+ 
+ 	uint64_t cursor_width, cursor_height;
++	bool no_cursor_plane; // the plane exists but the device refuses any cursor
+ 
+ 	struct wlr_drm_format_set mgpu_formats;
+ 
+diff --git a/include/util/bo_handle.h b/include/util/bo_handle.h
+new file mode 100644
+index 0000000..576732d
+--- /dev/null
++++ b/include/util/bo_handle.h
+@@ -0,0 +1,41 @@
++#ifndef UTIL_BO_HANDLE_H
++#define UTIL_BO_HANDLE_H
++
++#include <errno.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++#include <vmwgfx_drm.h>
++#include <xf86drm.h>
++
++static inline bool drm_fd_is_vmwgfx(int fd) {
++	drmVersion *version = drmGetVersion(fd);
++	bool found = version != NULL && version->name != NULL && strcmp(version->name, "vmwgfx") == 0;
++	drmFreeVersion(version);
++	return found;
++}
++
++/**
++ * Close a handle obtained from drmPrimeFDToHandle().
++ *
++ * With vmwgfx (VirtualBox and VMware with 3D), the handle of an accelerated
++ * buffer is a surface ID, not a GEM handle: DRM_IOCTL_GEM_CLOSE fails with
++ * EINVAL and the reference has to be dropped with the driver's own ioctl.
++ */
++static inline int close_bo_handle(int fd, uint32_t handle) {
++	int ret = drmCloseBufferHandle(fd, handle);
++	if (ret == 0) {
++		return 0;
++	}
++	int saved_errno = errno;
++	if (drm_fd_is_vmwgfx(fd)) {
++		struct drm_vmw_surface_arg arg = { .sid = (int32_t)handle };
++		if (drmCommandWrite(fd, DRM_VMW_UNREF_SURFACE, &arg, sizeof(arg)) == 0) {
++			return 0;
++		}
++	}
++	errno = saved_errno;
++	return ret;
++}
++
++#endif
+diff --git a/types/wlr_linux_dmabuf_v1.c b/types/wlr_linux_dmabuf_v1.c
+index 74b4aa1..a5fa646 100644
+--- a/types/wlr_linux_dmabuf_v1.c
++++ b/types/wlr_linux_dmabuf_v1.c
+@@ -16,6 +16,7 @@
+ #include "linux-dmabuf-v1-protocol.h"
+ #include "render/drm_format_set.h"
+ #include "util/shm.h"
++#include "util/bo_handle.h"
+ 
+ #if WLR_HAS_DRM_BACKEND
+ #include <wlr/backend/drm.h>
+@@ -219,9 +220,10 @@ static bool check_import_dmabuf(struct wlr_dmabuf_attributes *attribs, void *dat
+ 			wlr_log_errno(WLR_ERROR, "Failed to import DMA-BUF FD for plane %d", i);
+ 			return false;
+ 		}
+-		if (drmCloseBufferHandle(linux_dmabuf->main_device_fd, handle) != 0) {
+-			wlr_log_errno(WLR_ERROR, "Failed to close buffer handle for plane %d", i);
+-			return false;
++		// The import itself worked: a failure to close is not a reason to
++		// refuse the buffer, which would kill the client
++		if (close_bo_handle(linux_dmabuf->main_device_fd, handle) != 0) {
++			wlr_log_errno(WLR_DEBUG, "Failed to close buffer handle for plane %d", i);
+ 		}
+ 	}
+ 	return true;
 diff --git a/types/wlr_shm.c b/types/wlr_shm.c
 index 1717244..ab27d88 100644
 --- a/types/wlr_shm.c

@@ -1,0 +1,16 @@
+#!/usr/bin/python3 -I
+"""Marca se o compositor abriu (entrou) ou não (falhou) e conta à tela de entrada, que explica à pessoa o que houve."""
+import os, socket, sys
+
+if sys.argv[1:] == ["entrou"]:
+    open(os.path.join(os.environ["XDG_RUNTIME_DIR"], "gurim-desktop/abriu"), "w", encoding="ascii").close()
+elif sys.argv[1:] != ["falhou"]:
+    sys.exit("Uso: abriu entrou|falhou")
+try:
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(2)
+        s.connect("/run/gurim-login.sock")
+        s.sendall(sys.argv[1].encode() + b"\n")
+        s.recv(8)
+except OSError:
+    pass  # sem a tela de entrada do Gurim não há a quem contar

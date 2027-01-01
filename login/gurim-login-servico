@@ -1,13 +1,14 @@
 #!/usr/bin/python3 -I
 """Guarda o tema claro ou escuro de cada pessoa para a tela de entrada, que não pode ler as pastas pessoais.
 
-Uma conexão por vez. Aceita só "claro" ou "escuro", e cada pessoa só muda o próprio: quem diz quem é é o sistema, não o pedido.
+Também guarda se o Gurim Desktop não conseguiu abrir ("falhou"), para a tela de entrada explicar. "entrou" apaga esse aviso.
+Uma conexão por vez. Aceita só essas quatro palavras, e cada pessoa só muda o próprio: quem diz quem é é o sistema, não o pedido.
 """
 import fcntl, os, pwd, re, socket, struct, sys
 
 PASTA = "/var/lib/gurim-login"
 ARQUIVO = PASTA + "/theme.conf.user"
-LINHA = re.compile(r"tema_[a-z_][a-z0-9_-]{0,31}=(claro|escuro)")
+LINHA = re.compile(r"tema_[a-z_][a-z0-9_-]{0,31}=(claro|escuro)|falha_[a-z_][a-z0-9_-]{0,31}=sim")
 
 s = socket.socket(fileno=0)
 s.settimeout(3)
@@ -17,18 +18,19 @@ try:
     tema = s.recv(16).decode("ascii").strip()
 except (KeyError, OSError, UnicodeDecodeError):
     sys.exit(0)
-nova = f"tema_{nome}={tema}"
+campo = f"falha_{nome}" if tema in ("falhou", "entrou") else f"tema_{nome}"
+nova = f"{campo}=sim" if tema in ("falhou", "entrou") else f"{campo}={tema}"
 if uid < 1000 or not LINHA.fullmatch(nova):
     sys.exit(0)
 with open(PASTA + "/trava", "w") as trava:
     fcntl.flock(trava, fcntl.LOCK_EX)
     try:
         with open(ARQUIVO, encoding="utf-8") as f:
-            antigas = [l for l in f.read().splitlines() if LINHA.fullmatch(l) and not l.startswith(f"tema_{nome}=")]
+            antigas = [l for l in f.read().splitlines() if LINHA.fullmatch(l) and not l.startswith(campo + "=")]
     except OSError:
         antigas = []
     with open(ARQUIVO + ".novo", "w", encoding="utf-8") as f:
-        f.write("[General]\n" + "\n".join([*antigas[-200:], nova]) + "\n")
+        f.write("[General]\n" + "\n".join([*antigas[-200:], *([nova] if tema != "entrou" else [])]) + "\n")
         os.fchmod(f.fileno(), 0o644)
     os.replace(ARQUIVO + ".novo", ARQUIVO)
 s.sendall(b"ok\n")
