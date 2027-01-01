@@ -9,9 +9,9 @@
 # O relatório fica em ~/gurim-reparo.txt, sem o nome da sua conta.
 set -uo pipefail
 export LC_ALL=C.UTF-8
-VERSAO=0.1.0-beta2.11
+VERSAO=0.1.0-beta2.12
 INSTALADOR=https://raw.githubusercontent.com/eritongrnascimento-svg/gurim-desktop/v$VERSAO/instalar.sh
-SOMA=be8096e83e22ccd854fc669cab5311fee12ad7cfc41085b4174db316f9181f60
+SOMA=7cc9693d7f31b3c24c804d6e56b3980845f49a8a610524b4cecf4eed2af65234
 AJUSTE=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/ilha.service.d/60-gurim-pastas-de-apps.conf
 RELATORIO=$HOME/gurim-reparo.txt
 DADOS=${XDG_DATA_HOME:-$HOME/.local/share}
