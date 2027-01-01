@@ -1,3 +1,12 @@
+gurim-desktop (0.1.0~beta2.10) resolute; urgency=medium
+
+  * Os apps em Flatpak guardam os logins no Chaveiro do GNOME quando a Carteira do KDE está desligada. Quem usa a carteira ou o Gurim Safe continua igual.
+  * O botão "Senhas guardadas" abre o Gurim Safe.
+  * A instalação não traz mais a peça de entrada da Carteira do KDE.
+  * Papel de parede padrão novo, os Lençóis Maranhenses, quando o gurim-wallpapers está instalado. Quem já escolheu o seu continua com ele.
+
+ -- Gurim OS <contato@gurimos.cloud>  Fri, 01 Jan 2027 15:00:00 +0000
+
 gurim-desktop (0.1.0~beta2.9) resolute; urgency=medium
 
   * Entrada suave: o passarinho voa até a área de trabalho ficar pronta, com um som curto. Os dois desligam em Animações.

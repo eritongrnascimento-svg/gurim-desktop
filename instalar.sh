@@ -12,7 +12,7 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
-VERSAO=0.1.0-beta2.9
+VERSAO=0.1.0-beta2.10
 REPO=https://github.com/eritongrnascimento-svg/gurim-desktop
 ORIGEM=$REPO/releases/download/v$VERSAO
 DEB=${VERSAO/-/\~}
