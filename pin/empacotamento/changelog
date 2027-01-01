@@ -1,3 +1,9 @@
+gurim-pin (0.1.0~beta2.11) resolute; urgency=medium
+
+  * Mesma versão do Gurim Desktop, sem mudanças no PIN.
+
+ -- Gurim OS <contato@gurimos.cloud>  Fri, 01 Jan 2027 19:00:00 +0000
+
 gurim-pin (0.1.0~beta2.10) resolute; urgency=medium
 
   * Mesma versão do Gurim Desktop, sem mudanças no PIN.

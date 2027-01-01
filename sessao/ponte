@@ -603,6 +603,9 @@ class Ponte:
         self.luz = LuzNoturna(lambda mudou: self.con.emit_signal(None, "/org/kde/KWin/NightLight", "org.freedesktop.DBus.Properties", "PropertiesChanged",
                                                                  GLib.Variant("(sa{sv}as)", ("org.kde.KWin.NightLight", mudou, []))))
         self.quieto = NaoPerturbe(self.con)
+        self.energia = self.segurar_energia()
+        self.atalhos_apps, self.monitor_apps = None, Gio.AppInfoMonitor.get()
+        self.monitor_apps.connect("changed", lambda *_: setattr(self, "atalhos_apps", None))
         self.botao_visao = BotaoDaVisao(lambda: self.atalho("Overview"))
         for nome, objetos in OBJETOS.items():
             for caminho, iface in objetos:
@@ -674,6 +677,23 @@ class Ponte:
             self.encerrar()
         return False
 
+    def atalho_de(self, app_id):
+        """O nome do atalho instalado de uma janela. Há app que se apresenta com outro nome ("VirtualBox Manager"), e a dock ficava sem o ícone."""
+        if " " not in app_id:
+            return app_id
+        if self.atalhos_apps is None:
+            self.atalhos_apps = {}
+            for a in Gio.AppInfo.get_all():
+                ident = (a.get_id() or "").removesuffix(".desktop")
+                self.atalhos_apps.setdefault(ident.casefold(), ident)
+                if a.get_startup_wm_class():
+                    self.atalhos_apps[a.get_startup_wm_class().casefold()] = ident
+        nome = app_id.casefold()
+        for tentativa in (nome, nome.replace(" ", "-"), nome.split()[0]):
+            if tentativa in self.atalhos_apps:
+                return self.atalhos_apps[tentativa]
+        return app_id
+
     # ---- relato para a Ilha (formato de ilha-janelas/main.js) ----
     def relato(self):
         ativas = {a["id"] for a in self.areas if a["active"]}
@@ -686,10 +706,10 @@ class Ponte:
             if aqui and not j["minimized"] and not j["scratchpad"]:
                 r["windows"].append(descreve(j))
             if not j["parent"] and j["app_id"] != "gurim-avisos":  # um aviso não é um app: fica fora da dock
-                r["apps"].append({"id": j["id"], "app": j["app_id"], "cls": j["app_id"], "title": j["title"], "min": j["minimized"],
+                r["apps"].append({"id": j["id"], "app": self.atalho_de(j["app_id"]), "cls": j["app_id"], "title": j["title"], "min": j["minimized"],
                                   "att": j["urgent"], "here": aqui, "pid": max(j["pid"], 0)})
             if j["active"]:
-                r["active"] = {**descreve(j), "app": j["app_id"], "normal": True, "desk": False}
+                r["active"] = {**descreve(j), "app": self.atalho_de(j["app_id"]), "normal": True, "desk": False}
         for t in self.telas:
             if not t["enabled"]:
                 continue
@@ -759,6 +779,18 @@ class Ponte:
             self.focar_tela(p["screen"])
             acao("window-toggle-maximize")
 
+    @staticmethod
+    def segurar_energia():
+        """O botão de energia abre a tela de sair. Sem este pedido o sistema desliga na hora. Se a ponte cair, volta a ser assim."""
+        try:
+            _, fds = Gio.bus_get_sync(Gio.BusType.SYSTEM).call_with_unix_fd_list_sync(
+                "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "Inhibit",
+                GLib.Variant("(ssss)", ("handle-power-key", "Gurim Desktop", "Pergunta antes de desligar", "block")), None, Gio.DBusCallFlags.NONE, 5000, None, None)
+            return fds.steal_fds()
+        except GLib.Error as e:
+            print("ponte: botão de energia:", e.message, file=sys.stderr)
+            return None
+
     # ---- ajustes do painel ----
     def painel_mudou(self):
         """Aplica o painel.json: só o que mudou. Um valor que o compositor recusa fica de fora sozinho."""
@@ -768,6 +800,9 @@ class Ponte:
         # continua disponível para os aplicativos que pedem vidro.
         if ler("gurim/acabamento").strip() == "opaco":
             novo["appearance.blur.enabled"] = False
+        # Sem placa 3D o processador desenha tudo: fica só o essencial. A escolha da pessoa continua guardada no painel.json.
+        if os.path.exists(os.path.join(os.environ["XDG_RUNTIME_DIR"], "gurim-desktop/sem-3d")):
+            novo.update({"appearance.blur.enabled": False, "appearance.shadow.enabled": False, "animation.enabled": False})
         lado = novo.get(LADO, "right")
         if lado == "left":  # do título para a beirada: na esquerda fica fechar, minimizar e maximizar, como no resto do Gurim OS
             novo.setdefault("appearance.title_bar.buttons", ["maximize", "minimize", "close"])

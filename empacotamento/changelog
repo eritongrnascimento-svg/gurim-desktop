@@ -1,3 +1,18 @@
+gurim-desktop (0.1.0~beta2.11) resolute; urgency=medium
+
+  * VirtualBox em tela cheia: a barra dele continua aparecendo depois de clicar na máquina virtual.
+  * VirtualBox: o botão de escolher a ISO volta a abrir a janela de arquivos, e o app aparece com o ícone certo na dock.
+  * A janela de abrir e salvar arquivos aparece na frente de um app em tela cheia, como o Virt Manager e o GNOME Boxes.
+  * Visão geral: dá para buscar mesmo com o Alt ainda apertado. A janela arrastada encolhe perto das áreas de trabalho, e a área escolhida acende.
+  * A cor de destaque volta a seguir o papel de parede, e a cor escolhida no painel vale também para os ícones.
+  * Abre também em computadores e máquinas virtuais sem placa 3D ou sem o driver de vídeo, com os efeitos desligados.
+  * VirtualBox com a aceleração 3D ligada: correção para a tela preta e para a queda da Ilha, ainda sem confirmação em uso real.
+  * Se o vídeo não funcionar mesmo assim, abre o Plasma quando ele estiver ativo, e a tela de entrada explica o que houve.
+  * O botão de energia do computador abre a tela de sair, em vez de desligar sem perguntar.
+  * Impressão: aviso ao enviar e ao concluir, ícone na bandeja e uma janela da fila para segurar, continuar e cancelar.
+
+ -- Gurim OS <contato@gurimos.cloud>  Fri, 01 Jan 2027 19:00:00 +0000
+
 gurim-desktop (0.1.0~beta2.10) resolute; urgency=medium
 
   * Os apps em Flatpak guardam os logins no Chaveiro do GNOME quando a Carteira do KDE está desligada. Quem usa a carteira ou o Gurim Safe continua igual.

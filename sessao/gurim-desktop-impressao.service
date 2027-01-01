@@ -1,0 +1,12 @@
+[Unit]
+Description=Avisos e fila de impressão no Gurim Desktop
+PartOf=graphical-session.target
+After=umbriel.service gurim-desktop-bandeja.service ilha.service
+ConditionPathExists=/usr/bin/lpstat
+
+[Service]
+ExecStart=/usr/lib/gurim-desktop/impressao
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=3
+Slice=background.slice

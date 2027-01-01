@@ -17,6 +17,7 @@ sys.path.insert(0, L)
 import ilharc  # noqa: E402
 import visual as V  # noqa: E402
 import papeis  # noqa: E402
+import destaque  # noqa: E402
 import ponteiros  # noqa: E402
 import tile as T  # noqa: E402
 DADOS = os.environ.get("GURIM_DESKTOP_DADOS", "/usr/share/gurim-desktop")
@@ -1246,7 +1247,7 @@ class Painel(Gtk.ApplicationWindow):
         self.linhas["lista_imp"], self.linhas["controles"], self.linhas["cameras"] = a, b, c
         def imp(_c, s, _e):
             for n in s.split()[:8]:
-                self.linha(a, "printer", n, "", botao("Fila", lambda n=n: abrir("system-config-printer", "--show-jobs", n)))
+                self.linha(a, "printer", n, "", botao("Fila", lambda: abrir(os.path.join(L, "impressao"), "fila")))
             if not s.split():
                 self.linha(a, "printer", "Nenhuma impressora", "")
             filas = {v.casefold() for v in s.split()}
@@ -1309,14 +1310,14 @@ class Painel(Gtk.ApplicationWindow):
         for ident, nome, v in com_escolha_propria():
             self.linha(a, "", nome, "Escolha feita no próprio app: " + NOMES_DO_VIDRO.get(v, v), botao("Seguir o geral", lambda ident=ident: (seguir(ident), self.refazer())))
         self.aj(a, "restaurar", botao("Refazer", refazer_tema))
-        usa = self.apps_json("destaque") or "gurim"
+        usa = "gurim" if self.apps_json("destaque") != "sistema" else "papel" if destaque.do_papel() else "minha"
         r = Gtk.Box(spacing=9, margin_top=8, margin_bottom=6)
         def cor(v):
             if v is None:
                 self.apps_json("destaque", "gurim")
             else:
-                rgb = ",".join(str(int(v[i:i + 2], 16)) for i in (1, 3, 5))
-                subprocess.run(["kwriteconfig6", "--notify", "--file", "kdeglobals", "--group", "General", "--key", "AccentColor", rgb], check=False, timeout=8)
+                destaque.gravar("General", "accentColorFromWallpaper", "false")  # antes da cor, para a área de trabalho não trocar de volta
+                destaque.aplicar(tuple(int(v[i:i + 2], 16) for i in (1, 3, 5)))
                 self.apps_json("destaque", "sistema")
             self.refazer()
         for v in ("#5561D0", "#F6B800", "#1D7A4F", "#C0392B", "#8E44AD", "#0F8B9D", "#D35400"):
@@ -1334,7 +1335,13 @@ class Painel(Gtk.ApplicationWindow):
         outra = Gtk.ColorButton(title="Outra cor", valign=Gtk.Align.CENTER)
         outra.connect("color-set", lambda w: cor("#%02X%02X%02X" % tuple(round(getattr(w.get_rgba(), k) * 255) for k in ("red", "green", "blue"))))
         r.add(outra)
-        self.aj(b, "destaque", segmento([(1, "Do Gurim"), (0, "Minha")], int(usa == "gurim"), lambda v: cor(None) if v else (self.apps_json("destaque", "sistema"), self.refazer())))
+        def origem(v):
+            if v == "gurim":
+                return cor(None)
+            destaque.gravar("General", "accentColorFromWallpaper", "true" if v == "papel" else "false")  # quem tira a cor do papel é a área de trabalho
+            self.apps_json("destaque", "sistema")
+            self.refazer()
+        self.aj(b, "destaque", segmento([("gurim", "Do Gurim"), ("papel", "Do papel"), ("minha", "Minha")], usa, origem))
         b.add(r)
         self.letra(c, "t_letra")
         self.ponteiros(self.card(0, "Ponteiro do mouse"))

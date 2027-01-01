@@ -3,7 +3,7 @@
 
 Uso: sair [tudo|sair|reiniciar|desligar]. Quem fecha as janelas e encerra é a ponte (org.kde.Shutdown): um app com trabalho por salvar segura a saída.
 """
-import os, subprocess, sys
+import os, socket, subprocess, sys
 sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/gurim"]
 import gi
 gi.require_version("Gdk", "3.0")
@@ -131,6 +131,15 @@ class Tela(Gtk.Window):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["energia"]:  # o botão do computador
+        eu = str(os.getuid())
+        if any(subprocess.run(["pgrep", "-xu", eu, n], stdout=subprocess.DEVNULL, check=False).returncode == 0 for n in ("tela-bloqueio", "swaylock")):
+            os.execlp("systemctl", "systemctl", "poweroff")  # com a tela bloqueada não há onde perguntar: desliga, como antes
+        unica = socket.socket(socket.AF_UNIX)
+        try:
+            unica.bind(f"\0gurim-desktop-sair-{eu}")
+        except OSError:
+            sys.exit(0)  # apertou de novo: a tela já está aberta
     if not Gtk.init_check()[0]:
         sys.exit("sem tela disponível")
     GLib.set_prgname("gurim-desktop-sair")

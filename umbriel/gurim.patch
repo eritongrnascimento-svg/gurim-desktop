@@ -1950,7 +1950,7 @@ index 1e3be5f..7a0d3f5 100644
      const auto region = grab != nullptr ? grab->region : std::nullopt;
      Output* regionOutput = grab != nullptr ? grab->regionOutput : nullptr;
 diff --git a/src/input/keyboard.cpp b/src/input/keyboard.cpp
-index e7d6bf0..f93c6de 100644
+index e7d6bf0..0c47720 100644
 --- a/src/input/keyboard.cpp
 +++ b/src/input/keyboard.cpp
 @@ -15,6 +15,7 @@
@@ -1984,19 +1984,20 @@ index e7d6bf0..f93c6de 100644
          // Snapshot before the press action can change focus, submap, or configuration.
          for (int i = 0; i < nsyms; ++i) {
            const Keybind* release = m_server->matchKeybind(syms[i], rawSym, modifiers, true);
-@@ -456,7 +471,10 @@ namespace umbriel {
+@@ -456,7 +471,11 @@ namespace umbriel {
        // panel) holds the keyboard: its Escape/arrows belong to it, not to the filmstrip.
        if (!handled && seat->keyboard_state.focused_surface == nullptr) {
          Overview* overview = m_server->overview();
 -        const uint32_t plain = modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
 +        uint32_t plain = modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
 +        if (overview != nullptr && overview->spread()) {
-+          plain &= ~(WLR_MODIFIER_SHIFT | WLR_MODIFIER_MOD5); // capital letters and AltGr in the search field
++          // Capital letters and AltGr in the search field. Alt too: it is often still held after Alt+Tab opened the spread.
++          plain &= ~(WLR_MODIFIER_SHIFT | WLR_MODIFIER_MOD5 | WLR_MODIFIER_ALT);
 +        }
          if (overview != nullptr && overview->interactive() && plain == 0) {
            for (int i = 0; i < nsyms && !handled; ++i) {
              handled = overview->handleFallbackKey(syms[i]);
-@@ -502,6 +520,12 @@ namespace umbriel {
+@@ -502,6 +521,12 @@ namespace umbriel {
          if (!overviewOwnsKeyboard) {
            wlr_seat_set_keyboard(seat, m_keyboard);
            wlr_seat_keyboard_notify_key(seat, event->time_msec, event->keycode, event->state);
@@ -2026,7 +2027,7 @@ index d351590..e1c08a9 100644
      m_backgroundUpdate.notify = onBackgroundUpdate;
      if (!wlr_scene_node_add_update_listener(
 diff --git a/src/overview/overview.cpp b/src/overview/overview.cpp
-index 38a42c6..118e45e 100644
+index 38a42c6..238f35c 100644
 --- a/src/overview/overview.cpp
 +++ b/src/overview/overview.cpp
 @@ -574,6 +574,7 @@ namespace umbriel {
@@ -2136,9 +2137,9 @@ index 38a42c6..118e45e 100644
 +    wlr_scene_rect_set_color(state.searchFill, fill.data());
 +    const bool nothing = !m_spreadQuery.empty() && m_spreadOrder.empty();
 +    const std::string markup = m_spreadQuery.empty()
-+        ? std::format("<span foreground='{}'>Digite para achar uma janela ou app</span>", rgbaHex(colors.textMuted))
++        ? std::format("<span foreground='{}'>|</span><span foreground='{}'> Digite para achar uma janela ou app</span>", rgbaHex(colors.textPrimary), rgbaHex(colors.textMuted))
 +        : std::format(
-+              "<span foreground='{}'>{}</span><span foreground='{}'>{}</span>", rgbaHex(colors.textPrimary),
++              "<span foreground='{}'>{}|</span><span foreground='{}'>{}</span>", rgbaHex(colors.textPrimary),
 +              escapeMarkup(m_spreadQuery), rgbaHex(colors.textMuted), nothing ? "   Enter abre o app" : ""
 +          );
 +    if (markup != state.searchMarkup || scale != state.searchScale) {
@@ -2198,8 +2199,26 @@ index 38a42c6..118e45e 100644
      m_spreadLayoutDirty = true;
      m_spreadClosePressed = false;
      m_spreadBackgroundPressed = false;
+@@ -3529,7 +3631,7 @@ namespace umbriel {
+       if (m_spreadDragCard != nullptr) {
+         m_spreadDragX = lx;
+         m_spreadDragY = ly;
+-        m_stripHover = stripTileAt(lx, ly);
++        m_stripHover = spreadDropTileAt(lx, ly);
+         applyProgress();
+         return;
+       }
+@@ -3543,7 +3645,7 @@ namespace umbriel {
+           m_spreadDragCard = m_pressCard;
+           m_spreadDragX = lx;
+           m_spreadDragY = ly;
+-          m_stripHover = stripTileAt(lx, ly);
++          m_stripHover = spreadDropTileAt(lx, ly);
+           m_server->cursor()->overrideCursor("grabbing");
+           wlr_scene_node_raise_to_top(&m_spreadDragCard->tree->node);
+           applyProgress();
 diff --git a/src/overview/overview.h b/src/overview/overview.h
-index eeee0cc..46bde93 100644
+index eeee0cc..2fd098d 100644
 --- a/src/overview/overview.h
 +++ b/src/overview/overview.h
 @@ -244,6 +244,7 @@ namespace umbriel {
@@ -2223,7 +2242,7 @@ index eeee0cc..46bde93 100644
      };
  
      // Workspace preview placement for one output at the current progress. Previews
-@@ -498,6 +505,12 @@ namespace umbriel {
+@@ -498,9 +505,19 @@ namespace umbriel {
      // The strip's tiles and the usable box left for the spread grid; the whole usable box without a strip.
      SpreadStrip spreadStripLayout(const OutputState& state, const PreviewMetrics& metrics) const;
      void layoutSpreadStrip(OutputState& state, const PreviewMetrics& metrics);
@@ -2236,8 +2255,15 @@ index eeee0cc..46bde93 100644
      // Places a card's miniature inside its workspace's tile, derived from where layoutCard put its surfaces.
      void layoutCardMini(Card& card, const View* liveTarget) const;
      Workspace* stripTileAt(double lx, double ly) const;
++    // The workspace a dragged card lands on: the tile under the pointer, or the nearest one anywhere on the strip.
++    Workspace* spreadDropTileAt(double lx, double ly) const;
++    // The dragged card's frame under the pointer, shrinking to less than a miniature as it nears the strip.
++    SpreadBox spreadDragBox(SpreadBox at) const;
+     // Ends a spread card drag, moving its window to `target` when that is another workspace.
+     void endSpreadDrag(Workspace* target);
+     // Lays out the card's close button and title pill; `radius` is the card's zoomed corner radius and
 diff --git a/src/overview/spread.cpp b/src/overview/spread.cpp
-index 25b220c..f786142 100644
+index 25b220c..76f76cb 100644
 --- a/src/overview/spread.cpp
 +++ b/src/overview/spread.cpp
 @@ -10,6 +10,7 @@
@@ -2248,7 +2274,17 @@ index 25b220c..f786142 100644
  #include <limits>
  #include <linux/input-event-codes.h>
  #include <xkbcommon/xkbcommon.h>
-@@ -115,22 +116,22 @@ namespace umbriel {
+@@ -45,8 +46,7 @@ namespace umbriel {
+     SpreadBox at = card.spread.included ? spreadInterpolate(origin, spreadFit(origin, cell), m_progress) : origin;
+     const bool dragged = &card == m_spreadDragCard && card.spread.included;
+     if (dragged) {
+-      at.x += m_spreadDragX - m_pressX;
+-      at.y += m_spreadDragY - m_pressY;
++      at = spreadDragBox(at);
+     }
+     const double z = at.width / origin.width;
+     card.spread.scale = z;
+@@ -115,22 +115,22 @@ namespace umbriel {
      if (state.strip == nullptr || group == nullptr || metrics.outputBox.height <= 0) {
        return {{}, spreadBox(metrics.usableBox)};
      }
@@ -2282,7 +2318,7 @@ index 25b220c..f786142 100644
      for (size_t index = 0; index < state.workspaceBackgrounds.size(); ++index) {
        const WorkspaceBackground& background = state.workspaceBackgrounds[index];
        if (index != state.activeWorkspaceIndex) {
-@@ -138,9 +139,18 @@ namespace umbriel {
+@@ -138,9 +138,18 @@ namespace umbriel {
          continue;
        }
        layoutBackgroundRow(
@@ -2303,7 +2339,7 @@ index 25b220c..f786142 100644
      }
    }
  
-@@ -189,6 +199,10 @@ namespace umbriel {
+@@ -189,6 +198,10 @@ namespace umbriel {
        for (const auto& card : state->cards) {
          card->spread.included =
              settings.allWorkspaces || card->view->pinned() || card->workspaceIndex == state->activeWorkspaceIndex;
@@ -2314,7 +2350,7 @@ index 25b220c..f786142 100644
          if (!card->spread.included) {
            continue;
          }
-@@ -243,6 +257,9 @@ namespace umbriel {
+@@ -243,6 +256,9 @@ namespace umbriel {
      if (m_spreadLayoutDirty) {
        refreshSpreadLayout();
      }
@@ -2324,7 +2360,91 @@ index 25b220c..f786142 100644
      if (!pressed && m_spreadDragCard != nullptr) {
        // A drag release never reaches the click path below, which would activate the card.
        if (button == BTN_LEFT) {
-@@ -323,10 +340,86 @@ namespace umbriel {
+@@ -250,7 +266,7 @@ namespace umbriel {
+         m_spreadClosePressed = false;
+         m_spreadBackgroundPressed = false;
+         m_stripPressWorkspace = nullptr;
+-        endSpreadDrag(stripTileAt(lx, ly));
++        endSpreadDrag(spreadDropTileAt(lx, ly));
+       }
+       return true;
+     }
+@@ -296,6 +312,55 @@ namespace umbriel {
+     return true;
+   }
+ 
++  Workspace* Overview::spreadDropTileAt(double lx, double ly) const {
++    if (Workspace* exact = stripTileAt(lx, ly)) {
++      return exact;
++    }
++    // The miniatures are small: the gaps between them, the room above, and the search field below count as well.
++    constexpr double kReach = 60.0;
++    for (const auto& state : m_outputs) {
++      if (state->stripTiles.empty()) {
++        continue;
++      }
++      const wlr_box& first = state->stripTiles.front().box;
++      const wlr_box& last = state->stripTiles.back().box;
++      if (lx < first.x - kReach
++          || lx >= last.x + last.width + kReach
++          || ly < first.y - kReach
++          || ly >= first.y + first.height + kSpreadSearchBand) {
++        continue;
++      }
++      const auto nearest = std::ranges::min_element(state->stripTiles, {}, [lx](const StripTile& tile) {
++        return std::abs(tile.box.x + tile.box.width / 2.0 - lx);
++      });
++      return nearest->workspace;
++    }
++    return nullptr;
++  }
++
++  SpreadBox Overview::spreadDragBox(SpreadBox at) const {
++    const double fx = at.width > 0 ? (m_pressX - at.x) / at.width : 0.5;
++    const double fy = at.height > 0 ? (m_pressY - at.y) / at.height : 0.5;
++    for (const auto& state : m_outputs) {
++      wlr_box output{};
++      wlr_output_layout_get_box(m_server->outputLayout(), state->output->wlr(), &output);
++      if (state->stripTiles.empty() || wlr_box_contains_point(&output, m_spreadDragX, m_spreadDragY) == 0) {
++        continue;
++      }
++      const StripTile& tile = state->stripTiles.front();
++      const double edge = tile.box.y + tile.box.height + kSpreadSearchBand;
++      const double near = 1.0 - std::clamp((m_spreadDragY - edge) / std::max(1.0, output.height * 0.2), 0.0, 1.0);
++      const double small = std::min(1.0, 0.7 * tile.thumb.width / std::max(1.0, at.width));
++      const double scale = std::lerp(1.0, small, near);
++      at.width *= scale;
++      at.height *= scale;
++      break;
++    }
++    at.x = m_spreadDragX - fx * at.width;
++    at.y = m_spreadDragY - fy * at.height;
++    return at;
++  }
++
+   void Overview::endSpreadDrag(Workspace* target) {
+     Card* card = std::exchange(m_spreadDragCard, nullptr);
+     m_server->cursor()->overrideCursor(nullptr);
+@@ -307,13 +372,15 @@ namespace umbriel {
+     const SpreadBox current = spreadInterpolate(
+         card->spread.landFrom.value_or(card->spread.cellFrom), card->spread.cell, m_spreadReflow.current()
+     );
+-    const SpreadBox released{
+-        current.x + m_spreadDragX - m_pressX, current.y + m_spreadDragY - m_pressY, current.width, current.height
+-    };
++    const SpreadBox released = spreadDragBox(current);
+     View* view = card->view;
+     if (target != nullptr && view->mapped() && view->workspace() != nullptr && view->workspace() != target) {
+       moveViewToWorkspace(*m_server, *view, *target, /*follow=*/false);
+     }
++    if (target != nullptr && view->mapped()) {
++      // A minimized window has no miniature, so sending one to a workspace would look like nothing happened.
++      view->setMinimized(false);
++    }
+     // A fresh layout restarts the reflow; the card then glides from where it was let go into its cell.
+     refreshSpreadLayout();
+     // The move can rebuild the card (a window pinned mid-drag is re-carded), so look it up again.
+@@ -323,10 +390,86 @@ namespace umbriel {
      applyProgress();
    }
  
@@ -2411,7 +2531,7 @@ index 25b220c..f786142 100644
      if (keysym == XKB_KEY_Escape) {
        beginClose(nullptr);
        return true;
-@@ -335,6 +428,11 @@ namespace umbriel {
+@@ -335,6 +478,11 @@ namespace umbriel {
        if (m_spreadSelected != nullptr) {
          closeToWorkspace(m_spreadSelected->workspace(), m_spreadSelected, true);
        } else {
@@ -2554,6 +2674,62 @@ index 232675d..9a89b07 100644
      bool m_persistentReferenced = false;
      bool m_inPlaceReferenced = false;
      bool m_cursorActive = false;
+diff --git a/src/server/backend_manager.cpp b/src/server/backend_manager.cpp
+index 1810714..6bf85a8 100644
+--- a/src/server/backend_manager.cpp
++++ b/src/server/backend_manager.cpp
+@@ -4,11 +4,14 @@
+ #include "server/drm_policy.h"
+ #include "wlr.h"
+ 
++#include <cstdio>
+ #include <cstdlib>
+ #include <functional>
+ #include <memory>
+ #include <optional>
+ #include <string_view>
++#include <string>
++#include <unistd.h>
+ #include <utility>
+ 
+ #if UMBRIEL_HAS_NATIVE_DRM_POLICY
+@@ -20,7 +23,6 @@
+ #include <filesystem>
+ #include <fstream>
+ #include <libudev.h>
+-#include <string>
+ #include <sys/stat.h>
+ #include <sys/sysmacros.h>
+ #include <vector>
+@@ -907,9 +909,28 @@ namespace umbriel {
+ 
+   wlr_backend* BackendManager::backend() const { return m_impl->backend(); }
+   wlr_session* BackendManager::session() const { return m_impl->session(); }
++  // Gurim: the session bridge turns heavy effects off while this file exists.
++  static void noteSoftwareRendering(bool software) {
++    const char* runtime = getenv("XDG_RUNTIME_DIR");
++    if (runtime == nullptr) {
++      return;
++    }
++    const std::string path = std::string(runtime) + "/gurim-desktop/sem-3d";
++    if (!software) {
++      unlink(path.c_str());
++    } else if (FILE* file = fopen(path.c_str(), "w")) {
++      fclose(file);
++      kLog.warn("no 3D acceleration: drawing on the processor");
++    }
++  }
++
+   wlr_renderer* BackendManager::createRenderer() {
++    // Gurim: a machine without 3D acceleration (live session, virtual machine, missing driver) still gets a desktop.
++    setenv("WLR_RENDERER_ALLOW_SOFTWARE", "1", 0);
+     wlr_renderer* renderer = m_impl->createRenderer();
++    unsetenv("WLR_RENDERER_ALLOW_SOFTWARE");
+     if (renderer != nullptr) {
++      noteSoftwareRendering(fx_renderer_is_software(renderer));
+       fx_renderer_set_nvidia_sync_workaround(renderer, config().general.nvidiaSyncWorkaround);
+     }
+     return renderer;
 diff --git a/src/server/background_effect.cpp b/src/server/background_effect.cpp
 index 5719312..bb1880a 100644
 --- a/src/server/background_effect.cpp
@@ -2793,7 +2969,7 @@ index b0ce9b6..3a6ef12 100644
    }
  
 diff --git a/src/view/view.cpp b/src/view/view.cpp
-index c62ead1..44a6819 100644
+index c62ead1..0bc23ae 100644
 --- a/src/view/view.cpp
 +++ b/src/view/view.cpp
 @@ -281,6 +281,10 @@ namespace umbriel {
@@ -2815,7 +2991,57 @@ index c62ead1..44a6819 100644
      if (m_rootSurfaceDestroy.link.next != nullptr) {
        wl_list_remove(&m_rootSurfaceDestroy.link);
        m_rootSurfaceDestroy.link.next = nullptr;
-@@ -1232,6 +1237,7 @@ namespace umbriel {
+@@ -826,7 +831,17 @@ namespace umbriel {
+         }
+         root = parent;
+       }
++      if (View* owner = root->fullscreenOverlayOwner()) {
++        root = owner;
++      }
+       root->collectTransientTree(frames);
++      if (root->m_xsurface != nullptr && root->scheduledFullscreen()) {
++        for (const auto& other : root->m_server->registry().all()) {
++          if (other.get() != root && other->fullscreenOverlayOwner() == root) {
++            other->collectTransientTree(frames);
++          }
++        }
++      }
+     }
+     // Raising each frame in turn would briefly lift a window over the ones it ends below. Xwayland mirrors every
+     // restack, so the X11 window under the pointer would receive crossing events, and a client can end the drag its
+@@ -853,6 +868,31 @@ namespace umbriel {
+     }
+   }
+ 
++  // VirtualBox shows its fullscreen toolbar as a second fullscreen window cut to the bar. For a window manager it does
++  // not know by name it omits WM_TRANSIENT_FOR, so activating the machine would cover the bar for good.
++  View* View::fullscreenOverlayOwner() const {
++    if (m_xsurface == nullptr
++        || m_xsurface->pid <= 0
++        || !m_mapped
++        || !scheduledFullscreen()
++        || shellParent() != nullptr
++        || !partiallyShaped()) {
++      return nullptr;
++    }
++    for (const auto& other : m_server->registry().all()) {
++      if (other.get() != this
++          && other->m_xsurface != nullptr
++          && other->m_xsurface->pid == m_xsurface->pid
++          && other->m_mapped
++          && other->m_workspace == m_workspace
++          && other->scheduledFullscreen()
++          && !other->partiallyShaped()) {
++        return other.get();
++      }
++    }
++    return nullptr;
++  }
++
+   View* View::shellParent() const {
+     constexpr int kMaxTransientDepth = 16;
+     const auto directParent = [](const View* view) -> View* {
+@@ -1232,6 +1272,7 @@ namespace umbriel {
      }
      setBorderFocused(true);
      setForeignActivated(true);
@@ -2824,7 +3050,7 @@ index c62ead1..44a6819 100644
      if (!withKeyboard) {
        return;
 diff --git a/src/view/view.h b/src/view/view.h
-index 73db591..3b03339 100644
+index 73db591..f062578 100644
 --- a/src/view/view.h
 +++ b/src/view/view.h
 @@ -116,6 +116,10 @@ namespace umbriel {
@@ -2882,7 +3108,18 @@ index 73db591..3b03339 100644
      // `box` with that inset applied, else `box` itself. Both extents are at least 1.
      wlr_fbox openingInsetBox(const wlr_fbox& box) const;
      // The output box a fullscreen view rests in, carrying the scrolling column offset its workspace applies.
-@@ -1166,6 +1184,8 @@ namespace umbriel {
+@@ -974,6 +992,10 @@ namespace umbriel {
+     void demoteDragTreeIfIdle();
+     // Appends the frames a raise of this transient tree lifts, in the order it lifts them.
+     void collectTransientTree(std::vector<wlr_scene_node*>& frames);
++    // Whether an X11 client cut this window to less than its full surface.
++    bool partiallyShaped() const;
++    // The fullscreen window this shaped fullscreen X11 window decorates, when the client declared no transient parent.
++    View* fullscreenOverlayOwner() const;
+     // The one transient walk: re-homes each node, and appends it when `frames` is given. An attached dialog's subtree
+     // is skipped, because its parent's own frame already carries it.
+     void walkTransientTree(std::vector<wlr_scene_node*>* frames, int depth);
+@@ -1166,6 +1188,8 @@ namespace umbriel {
      bool m_layoutCovered = false;
      bool m_minimized = false;
      uint64_t m_minimizeSerial = 0;
@@ -2891,7 +3128,7 @@ index 73db591..3b03339 100644
      ViewEffects m_effects;
      ViewPresentation m_presentation;
      PositionPixelAlignment m_positionAlignmentX;
-@@ -1245,6 +1265,11 @@ namespace umbriel {
+@@ -1245,6 +1269,11 @@ namespace umbriel {
      bool m_consumeRestoredMaximizeRequest = false;
      wl_event_source* m_acceptClientMaximizeIdle = nullptr;
      wl_event_source* m_effectSelectionIdle = nullptr;
@@ -2903,7 +3140,7 @@ index 73db591..3b03339 100644
      // Configure serial whose acknowledgement opens the gate when one was outstanding after the map dispatch.
      std::optional<uint32_t> m_acceptClientMaximizeSerial;
      // False until the first setPosition/animateTo places the node; the initial
-@@ -1271,6 +1296,8 @@ namespace umbriel {
+@@ -1271,6 +1300,8 @@ namespace umbriel {
      int m_openingSlide = 0;
      // m_fade is driving a minimize or its restore rather than an opening.
      bool m_minimizeFade = false;
@@ -2913,10 +3150,38 @@ index 73db591..3b03339 100644
      // Floating because its workspace uses stacking; tiles again when moved to a tiling layout.
      bool m_floatedByStackingLayout = false;
 diff --git a/src/view/view_animation.cpp b/src/view/view_animation.cpp
-index a888339..ba0cf0b 100644
+index a888339..c2e8848 100644
 --- a/src/view/view_animation.cpp
 +++ b/src/view/view_animation.cpp
-@@ -195,9 +195,27 @@ namespace umbriel {
+@@ -67,15 +67,20 @@ namespace umbriel {
+     return std::clamp(fade * ruleOpacity * m_dragOpacity * m_overviewOpacity, 0.0F, 1.0F);
+   }
+ 
++  bool View::partiallyShaped() const {
++    wlr_surface* surface = rootSurface();
++    if (m_xsurface == nullptr || surface == nullptr) {
++      return false;
++    }
++    const pixman_region32_t* shape = m_server->xwayland()->surfaceShape(surface);
++    const pixman_box32_t bounds{0, 0, surface->current.width, surface->current.height};
++    return shape != nullptr && pixman_region32_contains_rectangle(shape, &bounds) != PIXMAN_REGION_IN;
++  }
++
+   bool View::fullscreenOpaque() const {
+     wlr_surface* surface = rootSurface();
+-    if (m_xsurface != nullptr) {
+-      if (const pixman_region32_t* shape = m_server->xwayland()->surfaceShape(surface)) {
+-        const pixman_box32_t bounds{0, 0, surface->current.width, surface->current.height};
+-        if (pixman_region32_contains_rectangle(shape, &bounds) != PIXMAN_REGION_IN) {
+-          return false;
+-        }
+-      }
++    if (partiallyShaped()) {
++      return false;
+     }
+     if (config().appearance.opaqueFullscreen) {
+       return true;
+@@ -195,9 +200,27 @@ namespace umbriel {
      wlr_fbox presented = box;
      if (minimizeInsetActive()) {
        // Scale the box about the bottom center of the usable area, from `scale` up to rest; 1.0 leaves it in place.
@@ -2947,7 +3212,7 @@ index a888339..ba0cf0b 100644
        const double pointX = usable.x + (usable.width / 2.0);
        const double pointY = usable.y + usable.height;
        presented.x = pointX + ((box.x - pointX) * factor);
-@@ -271,23 +289,96 @@ namespace umbriel {
+@@ -271,23 +294,96 @@ namespace umbriel {
        dropOpeningInset();
        m_fade.snap(m_minimized ? 1.0 : 0.0);
        m_minimizeFade = true;
@@ -3045,7 +3310,7 @@ index a888339..ba0cf0b 100644
      wlr_scene_node_set_input_transparent(&m_sceneTree->node, false);
      if (m_minimized) {
        setNodeEnabled(false);
-@@ -1069,7 +1160,9 @@ namespace umbriel {
+@@ -1069,7 +1165,9 @@ namespace umbriel {
        }
      }
      // Only the view's own content tree deforms; overview cards stay rigid.
@@ -3056,7 +3321,7 @@ index a888339..ba0cf0b 100644
        fx_animation_parameters parameters{};
        parameters.progress = 1.0F;
        parameters.linear_progress = 1.0F;
-@@ -1295,7 +1388,7 @@ namespace umbriel {
+@@ -1295,7 +1393,7 @@ namespace umbriel {
            && config().animation.windowsIn.style == "slide"
            && effectRegistry().animationEffect(AnimationEvent::WindowsIn) == nullptr;
        // Keep the window visible through more of its travel so slide is clearly distinct from fade.
@@ -3348,3 +3613,69 @@ index 01a1cc1..d58743f 100644
  // Fraction sizing (window_rule.default_width / default_height on floats)
  UMBRIEL_TEST(aFractionOfTheUsableAxisBecomesPixels) {
    CHECK_EQ(floatingFractionSize(0.5, 1920), 960);
+diff --git a/umbrielfx/include/umbrielfx/render/fx_renderer/fx_renderer.h b/umbrielfx/include/umbrielfx/render/fx_renderer/fx_renderer.h
+index 8a9760d..f35cea6 100644
+--- a/umbrielfx/include/umbrielfx/render/fx_renderer/fx_renderer.h
++++ b/umbrielfx/include/umbrielfx/render/fx_renderer/fx_renderer.h
+@@ -24,6 +24,9 @@ bool fx_renderer_check_ext(struct wlr_renderer* renderer, const char* ext);
+  * synchronization timeline. Enabled by default; capture synchronization is independent.
+  */
+ void fx_renderer_set_nvidia_sync_workaround(struct wlr_renderer* renderer, bool enabled);
++
++// Gurim: true when Mesa draws on the CPU (llvmpipe or softpipe).
++bool fx_renderer_is_software(struct wlr_renderer* renderer);
+ GLuint fx_renderer_get_buffer_fbo(struct wlr_renderer* renderer, struct wlr_buffer* buffer);
+ void fx_renderer_clear_output_effect_buffers(struct wlr_output* output);
+ // Drop expired scratch buffers between frames without advancing their idle counters.
+diff --git a/umbrielfx/internal/render/fx_renderer/fx_renderer.h b/umbrielfx/internal/render/fx_renderer/fx_renderer.h
+index aeedea7..769b7c6 100644
+--- a/umbrielfx/internal/render/fx_renderer/fx_renderer.h
++++ b/umbrielfx/internal/render/fx_renderer/fx_renderer.h
+@@ -244,6 +244,7 @@ struct fx_renderer {
+ 
+   bool is_gles3;
+   bool nvidia_sync_workaround;
++  bool software; // Gurim: Mesa draws on the CPU
+ 
+   const char* exts_str;
+   struct {
+diff --git a/umbrielfx/render/fx_renderer/fx_pass.c b/umbrielfx/render/fx_renderer/fx_pass.c
+index 936e759..7f645c2 100644
+--- a/umbrielfx/render/fx_renderer/fx_pass.c
++++ b/umbrielfx/render/fx_renderer/fx_pass.c
+@@ -577,6 +577,11 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
+     goto out;
+   }
+ 
++  // Gurim: the CPU rasterizer has no fence, so unfinished tiles would reach the screen.
++  if (renderer->software) {
++    glFinish();
++  }
++
+   if (pass->signal_timeline != NULL) {
+     EGLSyncKHR sync = wlr_egl_create_sync(renderer->egl, -1);
+     if (sync == EGL_NO_SYNC_KHR) {
+diff --git a/umbrielfx/render/fx_renderer/fx_renderer.c b/umbrielfx/render/fx_renderer/fx_renderer.c
+index c1b180a..de2331e 100644
+--- a/umbrielfx/render/fx_renderer/fx_renderer.c
++++ b/umbrielfx/render/fx_renderer/fx_renderer.c
+@@ -301,6 +301,10 @@ struct wlr_render_pass* fx_renderer_begin_offscreen_output_buffer_pass(
+   return begin_output_buffer_pass(output, buffer, options, true);
+ }
+ 
++bool fx_renderer_is_software(struct wlr_renderer* renderer) {
++  return fx_get_renderer(renderer)->software;
++}
++
+ void fx_renderer_set_nvidia_sync_workaround(struct wlr_renderer* renderer, bool enabled) {
+   fx_get_renderer(renderer)->nvidia_sync_workaround = enabled;
+ }
+@@ -661,6 +665,8 @@ struct wlr_renderer* fx_renderer_create_egl(struct wlr_egl* egl) {
+   const bool is_gles3 = gl_version != NULL && sscanf(gl_version, "OpenGL ES %d", &gles_major) == 1 && gles_major >= 3;
+   renderer->is_gles3 = is_gles3;
+   renderer->nvidia_sync_workaround = true;
++  const char* gl_name = (const char*)glGetString(GL_RENDERER);
++  renderer->software = gl_name != NULL && (strstr(gl_name, "llvmpipe") != NULL || strstr(gl_name, "softpipe") != NULL);
+   wlr_log(WLR_INFO, "GL vendor: %s", glGetString(GL_VENDOR));
+   wlr_log(WLR_INFO, "GL renderer: %s", glGetString(GL_RENDERER));
+   wlr_log(WLR_INFO, "Supported FX extensions: %s", exts_str);

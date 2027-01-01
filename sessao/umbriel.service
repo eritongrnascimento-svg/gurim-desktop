@@ -13,5 +13,7 @@ Environment=GURIM_DESKTOP_NAMES=Gurim:KDE GURIM_SESSION_NAME=gurim
 Type=notify
 Slice=session.slice
 ExecStartPre=-/usr/lib/gurim-desktop/sem-plasma ligar
+# Só roda quando o compositor está pronto: sem esta marca, a "sessao" sabe que ele não abriu.
+ExecStartPost=-/usr/lib/gurim-desktop/abriu entrou
 ExecStopPost=-/usr/lib/gurim-desktop/sem-plasma desligar
 ExecStart=/usr/lib/gurim-desktop/bin/umbriel -c %t/gurim-desktop/umbriel.toml

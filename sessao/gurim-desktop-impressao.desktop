@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Impressão
+Comment=Fila de impressão
+Exec=/usr/lib/gurim-desktop/impressao fila
+Icon=printer
+Categories=System;
+Keywords=fila;imprimir;impressora;
+StartupWMClass=gurim-desktop-impressao

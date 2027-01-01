@@ -1,0 +1,5 @@
+#!/bin/sh
+# A máquina do VirtualBox roda protegida pelo Linux, e o portal não consegue abrir a janela de arquivos para ela: o botão de
+# escolher a ISO não respondia. Sem esta variável, o próprio VirtualBox mostra a janela, como no Plasma.
+unset PLASMA_INTEGRATION_USE_PORTAL
+exec "/usr/bin/${0##*/}" "$@"
