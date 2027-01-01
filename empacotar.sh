@@ -60,9 +60,9 @@ nm -D --defined-only "$b/lib/libwlroots-0.20.so" | awk '$NF == "wlr_drm_backend_
   exit 1
 }
 cp -r "$o/share" "$b/share"; rm -rf "$b/share/wayland-sessions"
-install -m755 sessao/grade sessao/posicoes sessao/sessao sessao/preparar sessao/escolher-arquivos sessao/escolher-tela sessao/bandeja sessao/bloquear sessao/carteira sessao/ponte sessao/aparelhos sessao/sair sessao/copiados sessao/mesa sessao/sem-plasma sessao/aquecer sessao/avisos sessao/pedir-senha sessao/aplicativos sessao/visao-geral sessao/abrir-app "$b/"
+install -m755 sessao/grade sessao/posicoes sessao/sessao sessao/preparar sessao/escolher-arquivos sessao/escolher-tela sessao/bandeja sessao/bloquear sessao/carteira sessao/ponte sessao/aparelhos sessao/sair sessao/copiados sessao/mesa sessao/sem-plasma sessao/aquecer sessao/avisos sessao/pedir-senha sessao/aplicativos sessao/visao-geral sessao/abrir-app sessao/cortina "$b/"
 install -Dm755 reparar.sh "$p/usr/bin/gurim-desktop-reparar"
-install -m644 sessao/papeis.py sessao/ponteiros.py sessao/posicoes.py sessao/tile.py sessao/visual.py sessao/bloqueio.py sessao/ilharc.py "$b/"
+install -m644 sessao/papeis.py sessao/ponteiros.py sessao/posicoes.py sessao/tile.py sessao/visual.py sessao/bloqueio.py sessao/ilharc.py sessao/layouts.py "$b/"
 # A tela de bloqueio tem programa próprio: só um arquivo do administrador pode ser autorizado a trancar a tela.
 gcc -O2 -Wall -fPIE -pie -Wl,-z,relro,-z,now -s -o "$b/tela-bloqueio" sessao/tela-bloqueio.c -Wl,--no-as-needed -l:libgtk4-layer-shell.so.0 -l:libpython3.14.so.1.0
 chmod 755 "$b/tela-bloqueio"
@@ -79,6 +79,7 @@ install -Dm644 -t "$p/usr/share/$nome/ocultar/applications" sessao/gurim-desktop
 install -Dm644 sessao/nvidia-settings.desktop "$p/usr/share/$nome/ocultar/applications/nvidia-settings.desktop"
 install -Dm644 sessao/gurim-visao-geral.desktop "$p/usr/share/$nome/ocultar/applications/gurim-visao-geral.desktop"
 install -Dm644 -t "$p/usr/share/$nome/icones" sessao/icones/*.svg
+install -Dm644 -t "$p/usr/share/$nome/entrada" sessao/entrada/*
 install -Dm644 -t "$p/usr/share/icons/hicolor/scalable/apps" sessao/gurim-desktop.svg sessao/gurim-visao-geral.svg sessao/gurim-visao-geral-symbolic.svg
 install -Dm644 painel/gurim-ajustes.desktop "$p/usr/share/$nome/ocultar/krunner/dbusplugins/gurim-ajustes.desktop"
 # Liga a oferta dos apps do Gurim na primeira entrada. Sem este arquivo ela nunca abre.
@@ -97,11 +98,11 @@ install -Dm644 sessao/umbriel-portals.conf "$p/usr/share/$nome/ajustes/xdg-deskt
 install -Dm644 sessao/portal-wlr.conf "$p/etc/xdg/xdg-desktop-portal-wlr/Gurim"
 install -Dm644 sessao/portal-wlr.conf "$p/etc/xdg/xdg-desktop-portal-wlr/umbriel"
 u="$p/usr/lib/systemd/user"
-install -Dm644 -t "$u" sessao/umbriel.service sessao/gurim-desktop-{fundo,mesa,arquivos,aquecer,senha,senha-reserva,aplicativos,bandeja,bloqueio,carteira,ponte,aparelhos}.service
+install -Dm644 -t "$u" sessao/umbriel.service sessao/gurim-desktop-{cortina,fundo,mesa,arquivos,aquecer,senha,senha-reserva,aplicativos,bandeja,bloqueio,carteira,ponte,aparelhos}.service
 # Peças que a sessão liga e religa sozinha: papel de parede, ícones da bandeja e pedidos de senha.
 install -d "$u/umbriel-session.target.wants"
 # A senha-reserva só entra se a do Gurim falhar.
-for s in mesa arquivos aquecer aplicativos senha bandeja bloqueio carteira ponte aparelhos; do ln -s "../gurim-desktop-$s.service" "$u/umbriel-session.target.wants/gurim-desktop-$s.service"; done
+for s in cortina mesa arquivos aquecer aplicativos senha bandeja bloqueio carteira ponte aparelhos; do ln -s "../gurim-desktop-$s.service" "$u/umbriel-session.target.wants/gurim-desktop-$s.service"; done
 # Itens automáticos que mexem no Plasma: ficam parados nesta sessão.
 for s in gurim-layout gurim-layout-vigia gurim-dock gurim-desempenho gurim-captura-atalhos org.kde.plasma-fallback-session-restore; do
   install -Dm644 sessao/so-no-plasma.conf "$u/app-$(systemd-escape "$s")@autostart.service.d/gurim-desktop.conf"

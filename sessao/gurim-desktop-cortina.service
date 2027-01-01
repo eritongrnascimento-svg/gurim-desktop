@@ -1,0 +1,16 @@
+[Unit]
+Description=Entrada suave do Gurim Desktop
+PartOf=umbriel-session.target
+After=umbriel.service
+# Só a ordem: se ela falhar, a área de trabalho liga do mesmo jeito.
+Before=gurim-desktop-mesa.service ilha.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/lib/gurim-desktop/cortina
+TimeoutStartSec=3
+# Cobre a tela só na entrada: nunca volta sozinha no meio do uso.
+Restart=no
+RuntimeMaxSec=20
+Slice=session.slice

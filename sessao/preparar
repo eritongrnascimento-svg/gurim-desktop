@@ -198,10 +198,10 @@ def atalhos():
     return ["[keybinds]"] + [f"{json.dumps(k)} = {{ action = {json.dumps(a)}, repeat = false }}" for k, a in achados.items()] + [""] if achados else []
 
 
-def gosto_do_tile():
+def gosto_do_tile(parte="tile"):
     try:
         with open(os.path.join(CONF, "gurim-desktop/painel.json"), encoding="utf-8") as f:
-            v = json.load(f)["tile"]
+            v = json.load(f)[parte]
         return v if isinstance(v, dict) else {}
     except (OSError, ValueError, KeyError, TypeError):
         return {}
@@ -276,7 +276,7 @@ def main():
     # Um pedaço ilegível ou recusado fica de fora sem derrubar os outros nem a sessão.
     certo = ["[include]", f"files = [{json.dumps(BASE)}]", ""]
     try:
-        com_tile = ["[include]", f"files = {json.dumps([BASE, tile.gravar_regras(gosto_do_tile())])}", ""]
+        com_tile = ["[include]", f"files = {json.dumps([BASE, tile.gravar_regras(gosto_do_tile(), gosto_do_tile("janelas").get("centro") is not False)])}", ""]
         if aceita(com_tile):
             certo = com_tile
     except Exception as e:

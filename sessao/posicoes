@@ -1,12 +1,16 @@
 #!/usr/bin/python3 -I
-"""Gerencia posições de janelas e grupos do modo Tradicional."""
+"""Monta grupos de janelas: escolha um layout, marque os programas e arraste cada um para o lugar."""
 import json
+import math
 import os
 import socket
 import sys
+import unicodedata
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gio, Gtk, Pango
+gi.require_version("Gdk", "3.0")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
@@ -36,181 +40,730 @@ def acao(nome, **campos):
     return pedido("action", action=nome, **campos)
 
 
+def telas():
+    return pedido("outputs") or []
+
+
+def simples(t):
+    return "".join(c for c in unicodedata.normalize("NFD", t or "") if not unicodedata.combining(c)).casefold()
+
+
 CSS = """
-.gp-card { background: @m_card; border: 1px solid @m_linha; border-radius: 4px; padding: 14px 16px; }
-.gp-titulo { font-size: 17px; font-weight: 700; color: @m_texto; }
+.gp-card { background: @m_card; border: 1px solid @m_linha; border-radius: 4px; padding: 12px 14px; }
+.gp-titulo { font-size: 15px; font-weight: 700; color: @m_texto; }
 .gp-sub { color: @m_suave; font-size: 12px; }
-.gp-lista, .gp-lista row { background: none; color: @m_texto; }
-.gp-lista row + row { border-top: 1px solid @m_linha; }
-.gp-lista row:hover { background: @m_card2; }
-.gp-lista spinbutton, .gp-card entry { background: @m_card2; color: @m_texto; border: 1px solid @m_linha2; border-radius: 4px; box-shadow: none; }
-.gp-lista spinbutton entry { border: none; background: none; }
-.gp-lista spinbutton button { padding: 4px 6px; }
-.gp-lista check { border-radius: 4px; background: @m_card2; border: 1px solid @m_linha2; }
-.gp-lista check:checked { background: @m_destaque; color: @m_sobre_destaque; }
-.gp-lista label.gp-salva { color: @m_destaque; font-size: 12px; }
+.gp-card scrolledwindow, .gp-card viewport, .gp-card list, .gp-card row { background: none; border: none; color: @m_texto; }
+.gp-card entry { background: @m_card2; color: @m_texto; border: 1px solid @m_linha2; border-radius: 4px; box-shadow: none; }
+button.gp-linha { background: none; border: none; box-shadow: none; text-shadow: none; border-radius: 4px; padding: 5px 6px; color: @m_texto; }
+button.gp-linha:hover, button.gp-linha:focus, .gp-card checkbutton:hover { background: @m_card2; }
+.gp-card checkbutton { border-radius: 4px; padding: 5px 6px; }
+.gp-card check { border-radius: 4px; background: @m_card2; border: 1px solid @m_linha2; }
+.gp-card check:checked { background: @m_destaque; color: @m_sobre_destaque; }
+button.gp-layout { background: none; border: 1px solid transparent; box-shadow: none; text-shadow: none; border-radius: 4px; padding: 6px 7px; color: @m_suave; font-size: 11px; }
+button.gp-layout:hover, button.gp-layout:focus { background: @m_card2; }
+button.gp-layout:checked { background: @m_card2; border-color: @m_destaque; color: @m_texto; }
 """
+LIVRE = "livre"
+GRADE_X, GRADE_Y = 24, 12  # as divisões em que a janela gruda ao arrastar
+
+
+def caixa(vertical=True, vao=8, **o):
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL, spacing=vao, **o)
+
+
+def texto(t, classe="", **o):
+    r = Gtk.Label(label=t, xalign=0, **o)
+    if classe:
+        r.get_style_context().add_class(classe)
+    return r
+
+
+def cor(w, x, nome, alfa=None):
+    c = w.get_style_context().lookup_color(nome)[1]
+    x.set_source_rgba(c.red, c.green, c.blue, c.alpha if alfa is None else alfa)
+
+
+def moldura(x, l, t, a, h, r=5):
+    x.new_sub_path()
+    for cx, cy, i in ((l + a - r, t + r, -.5), (l + a - r, t + h - r, 0), (l + r, t + h - r, .5), (l + r, t + r, 1)):
+        x.arc(cx, cy, r, i * math.pi, (i + .5) * math.pi)
+    x.close_path()
+
+
+class Item:
+    """Um programa do grupo. O lugar é o número no layout pronto; a área vale sempre."""
+    def __init__(self, app="", desktop="", nome="", area=None):
+        self.app, self.desktop, self.area = app, desktop, area
+        self.info = posicoes.aplicativo(desktop)
+        self.nome = self.info.get_display_name() if self.info else nome or app
+        self.icone = (self.info and self.info.get_icon()) or Gio.ThemedIcon.new("application-x-executable")
+
+    def mesmo(self, outro):
+        return bool(self.app and self.app == outro.app) or bool(self.desktop and self.desktop == outro.desktop)
+
+    def dados(self):
+        return {"app": self.app, "desktop": self.desktop, "nome": self.nome, "area": [round(n, 4) for n in self.area]}
+
+
+class Tela(Gtk.DrawingArea):
+    """A tela em miniatura. Arrastar troca de lugar; puxar uma borda muda o tamanho."""
+    def __init__(self, dono):
+        super().__init__(hexpand=True, vexpand=True)
+        self.dono, self.pega, self.passa, self.figuras = dono, None, None, {}
+        self.set_size_request(420, 230)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.connect("draw", self.pintar)
+        self.connect("button-press-event", self.apertar)
+        self.connect("motion-notify-event", self.mover)
+        self.connect("button-release-event", self.soltar)
+        self.connect("leave-notify-event", lambda *_: self.apontar(None))
+        self.get_accessible().set_name("Tela em miniatura com os programas do grupo")
+
+    def tela(self):
+        """Onde a miniatura cabe, na proporção da tela de verdade."""
+        l, h = self.get_allocated_width(), self.get_allocated_height()
+        a = min(l, h * self.dono.proporcao)
+        return (l - a) / 2, (h - a / self.dono.proporcao) / 2, a, a / self.dono.proporcao
+
+    def caixa_de(self, area):
+        x, y, l, h = self.tela()
+        return x + area[0] * l + 3, y + area[1] * h + 3, area[2] * l - 6, area[3] * h - 6
+
+    def ponto(self, e):
+        x, y, l, h = self.tela()
+        return (e.x - x) / l, (e.y - y) / h
+
+    def embaixo(self, e):
+        """O programa sob o ponteiro e a borda que ele toca: -1, 0 ou 1 em cada direção. O x de tirar vem antes."""
+        for i in reversed(self.dono.itens):
+            x, y, l, h = self.caixa_de(i.area)
+            if x - 4 <= e.x <= x + l + 4 and y - 4 <= e.y <= y + h + 4:
+                if math.hypot(e.x - (x + l - 15), e.y - (y + 15)) <= 10:
+                    return i, "tirar"
+                lado = lambda p, a, t: -1 if p < a + 7 else 1 if p > a + t - 7 else 0  # noqa: E731
+                return i, (lado(e.x, x, l), lado(e.y, y, h))
+        return None, None
+
+    def figura(self, item):
+        if item not in self.figuras:
+            tema, escala = Gtk.IconTheme.get_default(), self.get_scale_factor()
+            i = tema.lookup_by_gicon_for_scale(item.icone, 40, escala, Gtk.IconLookupFlags.FORCE_SIZE) or tema.lookup_icon_for_scale("application-x-executable", 40, escala, Gtk.IconLookupFlags.FORCE_SIZE)
+            try:  # um ícone de uma cor só sai na cor do texto
+                imagem = i and (i.load_symbolic_for_context(self.get_style_context())[0] if i.is_symbolic() else i.load_icon())
+                self.figuras[item] = i and Gdk.cairo_surface_create_from_pixbuf(imagem, escala, self.get_window())
+            except GLib.Error:
+                self.figuras[item] = None
+        return self.figuras[item]
+
+    def pintar(self, _w, x):
+        tx, ty, tl, th = self.tela()
+        moldura(x, tx, ty, tl, th, 6)
+        cor(self, x, "m_texto", .05)
+        x.fill_preserve()
+        cor(self, x, "m_linha2")
+        x.set_line_width(1)
+        x.stroke()
+        ocupados = [i.area for i in self.dono.itens]
+        for n, a in enumerate(self.dono.lugares or ()):
+            livre = a not in ocupados
+            alvo = self.pega and self.pega["modo"] == "mover" and self.pega.get("alvo") == n
+            if not livre and not alvo:
+                continue
+            l, t, a2, h = self.caixa_de(a)
+            moldura(x, l, t, a2, h)
+            if alvo:
+                cor(self, x, "m_destaque", .22)
+                x.fill_preserve()
+            cor(self, x, "m_destaque" if alvo else "m_linha2")
+            x.set_dash([5, 4])
+            x.stroke()
+            x.set_dash([])
+            if livre:
+                cor(self, x, "m_suave")
+                self.escrever(x, str(n + 1), l, t + h / 2 - 9, a2, 13)
+        if not self.dono.itens and not self.dono.lugares:
+            cor(self, x, "m_suave")
+            self.escrever(x, "Marque um programa para começar", tx, ty + th / 2 - 9, tl, 11)
+        levado = self.pega["item"] if self.pega and self.pega["modo"] == "mover" else None
+        for i in [i for i in self.dono.itens if i is not levado] + ([levado] if levado else []):
+            self.janela(x, i, i is levado)
+
+    def janela(self, x, i, levado):
+        l, t, a, h = self.caixa_de(i.area)
+        if levado and self.dono.lugares:
+            l, t = l + self.pega["dx"], t + self.pega["dy"]
+        x.save()
+        moldura(x, l, t, a, h)
+        cor(self, x, "m_opaco", .75 if levado else 1)
+        x.fill_preserve()
+        cor(self, x, "m_card2")
+        x.fill_preserve()
+        cor(self, x, "m_destaque", 1 if levado or self.passa is i else .55)
+        x.set_line_width(1.6 if levado or self.passa is i else 1)
+        x.stroke_preserve()
+        x.clip()
+        f = self.figura(i)
+        com_nome = h >= 78
+        if f:
+            x.set_source_surface(f, l + a / 2 - 20, t + h / 2 - (31 if com_nome else 20))
+            x.paint()
+        if com_nome:
+            cor(self, x, "m_texto")
+            self.escrever(x, i.nome, l + 8, t + h / 2 + 15, a - 16, 10.5)
+        if self.passa is i and not self.pega:  # o x de tirar só aparece ao passar o mouse
+            cx, cy = l + a - 15, t + 15
+            x.arc(cx, cy, 9, 0, 2 * math.pi)
+            cor(self, x, "m_texto", .16)
+            x.fill()
+            cor(self, x, "m_texto")
+            x.set_line_width(1.5)
+            for s in (1, -1):
+                x.move_to(cx - 3.5, cy - 3.5 * s)
+                x.line_to(cx + 3.5, cy + 3.5 * s)
+            x.stroke()
+        x.restore()
+
+    def escrever(self, x, t, l, y, a, tamanho):
+        p = self.create_pango_layout(t)
+        f = self.get_pango_context().get_font_description().copy()
+        f.set_size(int(tamanho * Pango.SCALE))
+        p.set_font_description(f)
+        p.set_width(int(max(10, a) * Pango.SCALE))
+        p.set_ellipsize(Pango.EllipsizeMode.END)
+        p.set_alignment(Pango.Alignment.CENTER)
+        x.move_to(l, y)
+        PangoCairo.show_layout(x, p)
+
+    def apontar(self, item, onde=None):
+        if self.get_window():
+            nome = "default" if not item else "pointer" if onde == "tirar" else {(0, 0): "grab", (1, 0): "ew-resize", (-1, 0): "ew-resize", (0, 1): "ns-resize", (0, -1): "ns-resize",
+                                                                                (1, 1): "nwse-resize", (-1, -1): "nwse-resize"}.get(onde, "nesw-resize")
+            self.get_window().set_cursor(Gdk.Cursor.new_from_name(self.get_display(), nome))
+        if item is not self.passa:
+            self.passa = item
+            self.queue_draw()
+
+    def apertar(self, _w, e):
+        if e.button != 1 or e.type != Gdk.EventType.BUTTON_PRESS:
+            return False
+        item, onde = self.embaixo(e)
+        if not item:
+            return False
+        if onde == "tirar":
+            self.dono.tirar(item)
+            return True
+        px, py = self.ponto(e)
+        self.pega = {"item": item, "x": e.x, "y": e.y, "px": px, "py": py, "dx": 0, "dy": 0, "area": list(item.area), "modo": "mover"}
+        if onde != (0, 0):
+            # Puxar uma borda comum muda os dois lados juntos, como uma divisória. As beiradas da tela não contam.
+            self.pega.update(modo="tamanho", onde=onde, juntos=[])
+            for eixo in (0, 1):
+                if onde[eixo]:
+                    linha = item.area[eixo] + (item.area[eixo + 2] if onde[eixo] > 0 else 0)
+                    for i in self.dono.itens:
+                        for lado, v in ((-1, i.area[eixo]), (1, i.area[eixo] + i.area[eixo + 2])):
+                            if (i is item and lado == onde[eixo]) or (i is not item and .01 < linha < .99 and abs(v - linha) < .004):
+                                self.pega["juntos"].append((i, eixo, lado, list(i.area)))
+        elif not self.dono.lugares:  # no personalizado, a janela pega fica por cima
+            self.dono.itens.remove(item)
+            self.dono.itens.append(item)
+        self.queue_draw()
+        return True
+
+    def mover(self, _w, e):
+        if not self.pega:
+            item, onde = self.embaixo(e)
+            self.apontar(item, onde)
+            return False
+        g = self.pega
+        px, py = self.ponto(e)
+        g["dx"], g["dy"] = e.x - g["x"], e.y - g["y"]
+        grudar = lambda v, n: round(v * n) / n  # noqa: E731
+        if g["modo"] == "mover":
+            if self.dono.lugares:
+                g["alvo"] = next((n for n, a in enumerate(self.dono.lugares) if a[0] <= px < a[0] + a[2] and a[1] <= py < a[1] + a[3]), None)
+            else:
+                a = g["area"]
+                g["item"].area = [max(0, min(1 - a[2], grudar(a[0] + px - g["px"], GRADE_X))), max(0, min(1 - a[3], grudar(a[1] + py - g["py"], GRADE_Y))), a[2], a[3]]
+        elif math.hypot(g["dx"], g["dy"]) > 3:
+            self.dono.virar_livre()
+            for eixo, v, n in ((0, px, GRADE_X), (1, py, GRADE_Y)):
+                juntos = [j for j in g["juntos"] if j[1] == eixo]
+                if not juntos:
+                    continue
+                menos = max([a[eixo] + posicoes.MENOR for _i, _e, lado, a in juntos if lado > 0] or [0])
+                mais = min([a[eixo] + a[eixo + 2] - posicoes.MENOR for _i, _e, lado, a in juntos if lado < 0] or [1])
+                v = max(menos, min(mais, grudar(v, n)))
+                for i, _e, lado, a in juntos:
+                    nova = list(i.area)
+                    if lado > 0:
+                        nova[eixo + 2] = v - a[eixo]
+                    else:
+                        nova[eixo], nova[eixo + 2] = v, a[eixo] + a[eixo + 2] - v
+                    i.area = nova
+        self.queue_draw()
+        return True
+
+    def soltar(self, _w, e):
+        g, self.pega = self.pega, None
+        if not g:
+            return False
+        if g["modo"] == "mover" and self.dono.lugares and g.get("alvo") is not None:
+            alvo = self.dono.lugares[g["alvo"]]
+            outro = next((i for i in self.dono.itens if i.area == alvo), None)
+            if outro:
+                outro.area = g["item"].area
+            g["item"].area = alvo
+        self.dono.mudou()
+        self.mover(None, e)
+        return True
 
 
 class Painel(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Posições e grupos", default_width=720, default_height=490)
+        super().__init__(title="Posições e grupos", default_width=1040)
         self.connect("destroy", Gtk.main_quit)
         self.dados = posicoes.ler()
-        self.linhas = {}
+        self.itens, self.lugares, self.layout = [], None, "metades"
+        self.abertas, self.na_lista = [], None
+        self.mexendo = False
+        u = next((t["usable_area"] for t in sorted(telas(), key=lambda t: not t.get("focused"))), {"width": 16, "height": 9})
+        self.proporcao = max(.5, min(4, u["width"] / max(1, u["height"])))
+        self.set_default_size(min(1040, u["width"] - 20), min(660, u["height"] - 60))
         V.ligar(CSS)
-        corpo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
+        corpo = caixa(vao=12, margin=16)
         V.janela(self, corpo, self.get_title(), "window-new", "dc")
-        janelas = self.cartao(corpo, "Janelas abertas")
-        janelas.set_vexpand(True)
-        self.lista = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
-        self.lista.get_style_context().add_class("gp-lista")
-        rolar = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        rolar.add(self.lista)
-        janelas.add(rolar)
-        botoes = Gtk.Box(spacing=8)
-        botoes.add(self.botao("Atualizar janelas", self.atualizar))
-        botoes.add(self.botao("Voltar ao centro", self.esquecer))
-        botoes.pack_end(self.botao("Salvar posições", self.salvar, True), False, False, 0)
-        janelas.add(botoes)
-        grupos = self.cartao(corpo, "Grupos")
-        linha = Gtk.Box(spacing=8)
-        self.nome = Gtk.Entry(placeholder_text="Nome do grupo", max_length=60, hexpand=True)
+
+        topo = self.cartao(corpo, None, False)
+        self.fila = caixa(False, 4)
+        rolar = Gtk.ScrolledWindow(vscrollbar_policy=Gtk.PolicyType.NEVER, hexpand=True)
+        rolar.add(self.fila)
+        topo.add(rolar)
+        self.nome_layout = self.pergunta("Nome do layout", self.salvar_layout)
+        self.guardar_layout = Gtk.MenuButton(label="Salvar layout", popover=self.nome_layout, valign=Gtk.Align.CENTER, no_show_all=True)
+        self.guardar_layout.get_style_context().add_class("text-button")
+        topo.add(self.guardar_layout)
+        self.apagar_layout = self.botao("Excluir layout", self.excluir_layout)
+        self.apagar_layout.set_valign(Gtk.Align.CENTER)
+        self.apagar_layout.set_no_show_all(True)
+        topo.add(self.apagar_layout)
+
+        meio = caixa(False, 12, vexpand=True)
+        corpo.add(meio)
+        lado = caixa(vao=12)
+        lado.set_size_request(270, -1)
+        meio.add(lado)
+        c = self.cartao(lado, "Programas")
+        self.busca = Gtk.SearchEntry(placeholder_text="Buscar outro programa")
+        self.busca.connect("search-changed", lambda _b: self.listar())
+        self.busca.connect("activate", lambda _b: self.primeiro())
+        self.busca.connect("stop-search", lambda b: b.set_text(""))
+        c.add(self.busca)
+        self.lista = caixa(vao=0)
+        c.add(self.rolagem(self.lista))
+        c.get_parent().child_set_property(c, "expand", True)
+        c = self.cartao(lado, "Meus grupos")
+        self.grupos = caixa(vao=0)
+        r = self.rolagem(self.grupos)
+        r.set_propagate_natural_height(True)
+        r.set_max_content_height(112)
+        r.set_vexpand(False)
+        c.add(r)
+
+        c = self.cartao(meio, None)
+        c.set_hexpand(True)
+        self.tela = Tela(self)
+        c.add(self.tela)
+        linha = caixa(False, 10)
+        t = caixa(vao=0, valign=Gtk.Align.CENTER)
+        t.add(texto("Abrir sempre nestes lugares"))
+        t.add(texto("Também quando você abrir um programa sozinho", "gp-sub", ellipsize=Pango.EllipsizeMode.END))
+        linha.pack_start(t, True, True, 0)
+        self.sempre = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.sempre.get_accessible().set_name("Abrir sempre nestes lugares")
+        self.sempre.connect("notify::active", self.fixar)
+        linha.pack_end(self.sempre, False, False, 0)
+        c.add(linha)
+
+        pe = caixa(False, 8)
+        corpo.add(pe)
+        self.aviso = texto("", "gp-sub", ellipsize=Pango.EllipsizeMode.END)
+        pe.pack_start(self.aviso, True, True, 0)
+        self.nome = Gtk.Entry(placeholder_text="Nome do grupo", max_length=60, width_chars=20)
         self.nome.connect("activate", lambda _: self.criar())
-        linha.add(self.nome)
-        linha.add(self.botao("Salvar grupo", self.criar, True))
-        grupos.add(linha)
-        self.selecao = Gtk.Box(spacing=8)
-        self.abrir_botao = self.botao("Abrir grupo", self.abrir)
-        self.excluir_botao = self.botao("Excluir grupo", self.excluir)
-        self.selecao.pack_end(self.excluir_botao, False, False, 0)
-        self.selecao.pack_end(self.abrir_botao, False, False, 0)
-        grupos.add(self.selecao)
-        self.grupos = None
-        self.aviso = Gtk.Label(xalign=0, wrap=True)
-        self.aviso.get_style_context().add_class("gp-sub")
-        corpo.add(self.aviso)
-        self.atualizar()
-        self.listar()
+        self.nome.connect("changed", lambda _: self.acertar())
+        pe.add(self.nome)
+        self.salvar = self.botao("Salvar grupo", self.criar)
+        self.agora = self.botao("Abrir agora", self.abrir_agora, True)
+        pe.add(self.salvar)
+        pe.add(self.agora)
+
+        self.layouts()
+        self.usar_layout("metades")
+        self.ver_abertas()
+        self.listar_grupos()
+        self.dizer("Escolha um layout, marque os programas e arraste cada um para o lugar.")
         self.show_all()
+        GLib.timeout_add(1500, self.ver_abertas)
 
-    def cartao(self, corpo, titulo):
-        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        caixa.get_style_context().add_class("gp-card")
-        rotulo = Gtk.Label(label=titulo, xalign=0)
-        rotulo.get_style_context().add_class("gp-titulo")
-        caixa.add(rotulo)
-        corpo.add(caixa)
-        return caixa
+    # ---- peças ----
+    def cartao(self, dentro, titulo, vertical=True):
+        c = caixa(vertical, 8)
+        c.get_style_context().add_class("gp-card")
+        if titulo:
+            c.add(texto(titulo, "gp-titulo"))
+        dentro.add(c)
+        return c
 
-    def botao(self, nome, funcao, principal=False):
-        botao = Gtk.Button(label=nome)
+    def rolagem(self, w):
+        r = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        r.add(w)
+        return r
+
+    def botao(self, nome, f, principal=False):
+        b = Gtk.Button(label=nome)
         if principal:
-            botao.get_style_context().add_class("suggested-action")
-        botao.connect("clicked", lambda _: funcao())
-        return botao
+            b.get_style_context().add_class("suggested-action")
+        b.connect("clicked", lambda _: f())
+        return b
 
-    def atualizar(self):
-        for filho in self.lista.get_children():
-            filho.destroy()
-        self.linhas.clear()
-        apps = [a for a in Gio.AppInfo.get_all() if a.should_show()]
-        telas = pedido("outputs") or []
-        areas = {a["id"] for a in pedido("workspaces") or [] if a["layout"] == "stacking"}
-        for j in janelas():
-            nome = j.get("app_id")
-            if not posicoes.normal(j) or j["workspace"] not in areas or nome in self.linhas or j["pid"] == os.getpid() or nome == "posicoes":
-                continue
-            desktop = posicoes.atalho(j, apps)
-            try:
-                pos = posicoes.registrar(j, telas, desktop)
-            except StopIteration:
-                continue
-            linha = Gtk.Box(spacing=8, margin_top=7, margin_bottom=7)
-            marca = Gtk.CheckButton()
-            linha.add(marca)
-            titulo = Gtk.Label(label=j["title"] or nome, xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
-            titulo.set_tooltip_text(nome)
-            linha.add(titulo)
-            if nome in self.dados["apps"]:
-                salva = Gtk.Label(label="Salva")
-                salva.get_style_context().add_class("gp-salva")
-                linha.add(salva)
-            for k in ("x", "y"):
-                linha.add(Gtk.Label(label=k.upper()))
-                campo = Gtk.SpinButton.new_with_range(-100000, 100000, 1)
-                campo.set_width_chars(6)
-                campo.set_value(pos[k])
-                campo.connect("value-changed", lambda b, k=k, p=pos: p.update({k: b.get_value_as_int()}))
-                linha.add(campo)
-            self.lista.add(linha)
-            self.linhas[nome] = marca, pos
-        self.lista.show_all()
-        self.aviso.set_text("Marque as janelas que deseja salvar. X e Y são medidos a partir do canto superior esquerdo da área útil." if self.linhas
-                            else "Abra um aplicativo em modo Tradicional e clique em Atualizar janelas.")
+    def pergunta(self, dica, f):
+        p = Gtk.Popover()
+        p.get_style_context().add_class("dm")
+        c = caixa(False, 8)
+        campo = Gtk.Entry(placeholder_text=dica, max_length=24)
+        def feito(*_):
+            if campo.get_text().strip():
+                f(campo.get_text().strip())
+                campo.set_text("")
+                p.popdown()
+        campo.connect("activate", feito)
+        c.add(campo)
+        c.add(self.botao("Salvar", feito, True))
+        c.show_all()
+        p.add(c)
+        return p
 
-    def marcadas(self):
-        return [p for b, p in self.linhas.values() if b.get_active()]
+    def dizer(self, t):
+        self.aviso.set_text(t)
+        self.aviso.set_tooltip_text(t)
 
-    def guardar(self, texto):
+    def gravar(self, t):
         try:
             posicoes.gravar(self.dados)
         except OSError as e:
-            self.aviso.set_text(str(e))
+            return self.dizer("Não consegui salvar: " + (e.strerror or str(e)))
+        self.dizer(t)
+
+    # ---- layouts ----
+    def meus_layouts(self):
+        r = {}
+        for nome, areas in self.dados["layouts"].items():
+            certas = [posicoes.area_certa(a) for a in areas] if isinstance(areas, list) else []
+            if certas and all(certas):
+                r["meu:" + nome] = (nome, certas)
+        return r
+
+    def layouts(self):
+        for w in self.fila.get_children():
+            w.destroy()
+        self.opcoes = {k: (n, [list(a) for a in areas]) for k, n, areas in posicoes.LAYOUTS}
+        self.opcoes.update(self.meus_layouts())
+        self.opcoes[LIVRE] = ("Personalizado", None)
+        self.botoes, grupo = {}, None
+        for k, (nome, areas) in self.opcoes.items():
+            b = Gtk.RadioButton.new_from_widget(grupo)
+            grupo = grupo or b
+            b.set_mode(False)
+            b.get_style_context().add_class("gp-layout")
+            c = caixa(vao=4)
+            d = Gtk.DrawingArea(halign=Gtk.Align.CENTER)
+            d.set_size_request(62, 36)
+            d.connect("draw", self.miniatura, areas)
+            c.add(d)
+            c.add(Gtk.Label(label=nome, ellipsize=Pango.EllipsizeMode.END, max_width_chars=17))
+            b.add(c)
+            b.connect("toggled", lambda b, k=k: b.get_active() and not self.mexendo and self.usar_layout(k))
+            self.fila.add(b)
+            self.botoes[k] = b
+        self.fila.show_all()
+
+    def miniatura(self, w, x, areas):
+        l, h = w.get_allocated_width(), w.get_allocated_height()
+        for a in areas or [(.06, .08, .5, .6), (.4, .34, .54, .6)]:
+            moldura(x, a[0] * l + 1.5, a[1] * h + 1.5, a[2] * l - 3, a[3] * h - 3, 2.5)
+            cor(w, x, "m_destaque", .3)
+            x.fill_preserve()
+            cor(w, x, "m_destaque", .9)
+            x.set_line_width(1)
+            x.stroke()
+
+    def marcar_layout(self, k):
+        self.layout, self.lugares = k, self.opcoes[k][1]
+        self.mexendo = True
+        self.botoes[k].set_active(True)
+        self.mexendo = False
+        self.apagar_layout.set_visible(k.startswith("meu:"))
+        self.tela.queue_draw()
+        self.acertar()
+
+    def usar_layout(self, k):
+        areas = self.opcoes[k][1]
+        if areas and len(areas) < len(self.itens):
+            self.marcar_layout(self.layout)
+            return self.dizer(f"Este layout tem {len(areas)} lugares e você marcou {len(self.itens)} programas.")
+        if areas:
+            # Quem já está no lugar 1 continua no 1: a ordem é a da tela, de cima para baixo e da esquerda para a direita.
+            for i, a in zip(sorted(self.itens, key=self.ordem), areas):
+                i.area = a
+        self.marcar_layout(k)
+        self.mudou()
+
+    def ordem(self, item):
+        if self.lugares and item.area in self.lugares:
+            return self.lugares.index(item.area), 0
+        return round(item.area[1], 2), item.area[0]
+
+    def virar_livre(self):
+        if self.lugares:
+            for i in self.itens:
+                i.area = list(i.area)
+            self.marcar_layout(LIVRE)
+            self.dizer("Layout personalizado. Salve para usar de novo.")
+
+    def salvar_layout(self, nome):
+        self.dados["layouts"][nome] = [i.dados()["area"] for i in sorted(self.itens, key=self.ordem)]
+        self.layouts()
+        k = "meu:" + nome
+        for i, a in zip(sorted(self.itens, key=self.ordem), self.opcoes[k][1]):
+            i.area = a
+        self.marcar_layout(k)
+        self.gravar("Layout salvo. Ele aparece junto dos outros.")
+
+    def excluir_layout(self):
+        self.dados["layouts"].pop(self.layout[4:], None)
+        self.lugares = [list(a) for a in self.lugares]
+        self.layouts()
+        for i in self.itens:
+            i.area = list(i.area)
+        self.marcar_layout(LIVRE)
+        self.gravar("Layout excluído.")
+
+    # ---- programas ----
+    def ver_abertas(self):
+        """Quem está aberto agora. Só refaz a lista quando algo mudou."""
+        novas, vistos = [], set()
+        for j in janelas():
+            if not posicoes.comum(j) or j["pid"] == os.getpid() or j["app_id"] in vistos or j["app_id"].startswith(("gurim-desktop-", "gurim-avisos")):
+                continue
+            vistos.add(j["app_id"])
+            novas.append((j["app_id"], j["title"]))
+        if sorted(a for a, _t in novas) != sorted(i.app for i in self.abertas):
+            todos = [a for a in Gio.AppInfo.get_all() if isinstance(a, Gio.DesktopAppInfo)]
+            todos.sort(key=lambda a: not a.should_show())
+            velhas = {i.app: i for i in self.abertas}
+            self.abertas = [velhas.get(a) or Item(a, posicoes.atalho({"app_id": a}, todos), t or a) for a, t in novas]
+            self.listar()
+        elif self.na_lista is None:
+            self.listar()
+        return True
+
+    def achar(self, item):
+        return next((i for i in self.itens if i.mesmo(item)), None)
+
+    def listar(self):
+        for w in self.lista.get_children():
+            w.destroy()
+        termo = simples(self.busca.get_text().strip())
+        self.achados = []
+        if termo:
+            for a in Gio.AppInfo.get_all():
+                if a.should_show() and a.get_id():
+                    nome = simples(a.get_display_name())
+                    outros = simples(" ".join([a.get_generic_name() or ""] + list(a.get_keywords() or []))) if isinstance(a, Gio.DesktopAppInfo) else ""
+                    if termo in nome or termo in outros:
+                        self.achados.append((not nome.startswith(termo), termo not in nome, nome, a))
+            self.achados = [Item(os.path.basename(a[3].get_id()).removesuffix(".desktop"), a[3].get_id()) for a in sorted(self.achados, key=lambda a: a[:3])[:30]]
+        fechados = [i for i in self.itens if not any(i.mesmo(a) for a in self.abertas)]
+        for i in self.achados if termo else self.abertas + fechados:
+            c = caixa(False, 8)
+            c.add(Gtk.Image(gicon=i.icone, pixel_size=22))
+            t = caixa(vao=0, valign=Gtk.Align.CENTER)
+            t.add(texto(i.nome, ellipsize=Pango.EllipsizeMode.END))
+            if not termo and i in fechados:
+                t.add(texto("Fechado: abre junto", "gp-sub"))
+            c.add(t)
+            if termo:
+                b = Gtk.Button()
+                b.get_style_context().add_class("gp-linha")
+                c.pack_end(Gtk.Image(icon_name="object-select-symbolic" if self.achar(i) else "list-add-symbolic", pixel_size=16), False, False, 0)
+                b.connect("clicked", lambda _b, i=i: self.escolher(i))
+            else:
+                b = Gtk.CheckButton(active=self.achar(i) is not None)
+                b.connect("toggled", lambda b, i=i: self.por(i) if b.get_active() else self.tirar(i))
+            b.add(c)
+            b.get_accessible().set_name(i.nome)
+            self.lista.add(b)
+        self.na_lista = True
+        if not self.lista.get_children():
+            self.lista.add(texto("Nenhum programa com esse nome." if termo else "Nenhuma janela aberta. Busque um programa acima.", "gp-sub", wrap=True, max_width_chars=28, margin=6))
+        self.lista.show_all()
+
+    def primeiro(self):
+        if self.achados:
+            self.escolher(self.achados[0])
+
+    def escolher(self, item):
+        """Veio da busca: entra no layout e a busca fecha."""
+        aberta = next((a for a in self.abertas if a.mesmo(item)), item)
+        self.por(aberta)
+        self.busca.set_text("")
+        self.listar()
+
+    def por(self, item):
+        if self.achar(item):
             return
-        self.aviso.set_text(texto)
+        item = Item(item.app, item.desktop, item.nome)
+        if self.lugares and len(self.itens) >= len(self.lugares):  # não cabe: vai para o primeiro layout pronto que tem lugar
+            k = next((k for k, _n, a in posicoes.LAYOUTS if len(a) > len(self.itens)), None)
+            if k:
+                self.usar_layout(k)
+                self.dizer(f"Mudei para “{self.opcoes[k][0]}” para caber mais um.")
+            else:
+                self.virar_livre()
+        if self.lugares:
+            usados = [i.area for i in self.itens]
+            item.area = next(a for a in self.lugares if a not in usados)
+        else:
+            n = len(self.itens) % 5
+            item.area = [.25 + n / GRADE_X, .25 + n / GRADE_Y / 2, .5, .5]
+        self.itens.append(item)
+        self.mudou()
+        if self.busca.get_text() == "":
+            GLib.idle_add(lambda: self.listar() and False)
 
-    def salvar(self):
-        itens = self.marcadas()
-        if not itens:
-            return self.aviso.set_text("Marque pelo menos uma janela.")
-        for p in itens:
-            self.dados["apps"][p["app"]] = p.copy()
-        self.guardar("Posições salvas para as próximas aberturas.")
+    def tirar(self, item):
+        item = self.achar(item)
+        if item:
+            self.itens.remove(item)
+            self.tela.figuras.pop(item, None)
+            self.tela.passa = None
+            self.mudou()
+            GLib.idle_add(lambda: self.listar() and False)
 
-    def esquecer(self):
-        for p in self.marcadas():
-            self.dados["apps"].pop(p["app"], None)
-        self.guardar("As próximas janelas desses aplicativos abrirão no centro.")
+    def mudou(self):
+        """O arranjo mudou: quem abre sempre no mesmo lugar acompanha."""
+        if self.sempre.get_active() and self.itens:
+            for i in self.itens:
+                if i.app:
+                    self.dados["apps"][i.app] = i.dados()
+            self.gravar("Lugares atualizados.")
+        self.acertar()
+        self.tela.queue_draw()
 
-    def listar(self, nome=None):
-        if self.grupos:
-            self.grupos.destroy()
-        nomes = sorted(self.dados["grupos"])
-        atual = nome if nome in nomes else (nomes[0] if nomes else None)
-        opcoes = [(n, n) for n in nomes] or [(None, "Nenhum grupo salvo")]
-        self.grupos = V.Escolha(opcoes, atual, lambda _: None)
-        self.grupos.set_sensitive(bool(nomes))
-        self.abrir_botao.set_sensitive(bool(nomes))
-        self.excluir_botao.set_sensitive(bool(nomes))
-        self.selecao.pack_start(self.grupos, True, True, 0)
+    def acertar(self):
+        """Liga só os botões que fazem algo agora."""
+        tem = bool(self.itens)
+        self.agora.set_sensitive(tem)
+        self.salvar.set_sensitive(tem and bool(self.nome.get_text().strip()))
+        self.guardar_layout.set_visible(self.layout == LIVRE and tem)
+        self.mexendo = True
+        self.sempre.set_sensitive(tem)
+        self.sempre.set_active(tem and all(isinstance(self.dados["apps"].get(i.app), dict) for i in self.itens))
+        self.mexendo = False
+
+    def fixar(self, *_):
+        if self.mexendo:
+            return
+        for i in self.itens:
+            if self.sempre.get_active():
+                self.dados["apps"][i.app] = i.dados()
+            else:
+                self.dados["apps"].pop(i.app, None)
+        self.gravar("Estes programas vão abrir sempre nestes lugares." if self.sempre.get_active() else "Estes programas voltaram a abrir como os outros.")
+
+    # ---- grupos ----
+    def listar_grupos(self):
+        for w in self.grupos.get_children():
+            w.destroy()
+        for nome in sorted(self.dados["grupos"], key=simples):
+            c = caixa(False, 2)
+            b = Gtk.Button()
+            b.get_style_context().add_class("gp-linha")
+            b.add(texto(nome, ellipsize=Pango.EllipsizeMode.END))
+            b.set_tooltip_text("Mostrar este grupo para mudar")
+            b.connect("clicked", lambda _b, n=nome: self.carregar(n))
+            c.pack_start(b, True, True, 0)
+            for icone, dica, f in (("media-playback-start-symbolic", "Abrir", self.abrir), ("user-trash-symbolic", "Excluir", self.excluir)):
+                b = Gtk.Button(image=Gtk.Image(icon_name=icone, pixel_size=16), tooltip_text=dica + " " + nome)
+                b.get_accessible().set_name(dica + " " + nome)
+                b.get_style_context().add_class("gp-linha")
+                b.connect("clicked", lambda _b, n=nome, f=f: f(n))
+                c.add(b)
+            self.grupos.add(c)
+        if not self.dados["grupos"]:
+            self.grupos.add(texto("Nenhum grupo salvo.", "gp-sub"))
         self.grupos.show_all()
+
+    def carregar(self, nome):
+        u = next((t["usable_area"] for t in telas()), {"width": 1920, "height": 1080})
+        novos = []
+        for d in self.dados["grupos"][nome]:
+            if not isinstance(d, dict):
+                continue
+            area = posicoes.area_certa(d.get("area"))
+            if not area:  # grupo da versão anterior: só tinha o canto da janela
+                x, y = (d.get(k) if type(d.get(k)) is int else 0 for k in ("x", "y"))
+                area = [max(0, min(.5, x / u["width"])), max(0, min(.5, y / u["height"])), .5, .5]
+            i = Item(*(d.get(k) if isinstance(d.get(k), str) else "" for k in ("app", "desktop", "nome")), area)
+            if (i.app or i.desktop) and not any(i.mesmo(n) for n in novos):
+                novos.append(i)
+        self.itens, k = novos, LIVRE
+        for q, (_n, areas) in self.opcoes.items():
+            casa = [next((a for a in areas or () if posicoes.iguais(a, i.area)), None) for i in novos]
+            if areas and novos and len(areas) >= len(novos) and all(casa) and (k == LIVRE or len(areas) < len(self.opcoes[k][1])):
+                k, certas = q, casa
+        if k != LIVRE:
+            for i, a in zip(novos, certas):
+                i.area = a
+        self.marcar_layout(k)
+        self.nome.set_text(nome)
+        self.busca.set_text("")
+        self.listar()
+        self.dizer("Mude o que quiser e salve com o mesmo nome.")
 
     def criar(self):
         nome = self.nome.get_text().strip()
-        itens = self.marcadas()
-        if not nome or not itens:
-            return self.aviso.set_text("Dê um nome ao grupo e marque as janelas.")
-        if any(not p["desktop"] for p in itens):
-            return self.aviso.set_text("Alguma janela não tem atalho de aplicativo identificado.")
-        self.dados["grupos"][nome] = [p.copy() for p in itens]
-        self.guardar("Grupo salvo.")
-        self.nome.set_text("")
-        self.listar(nome)
+        if not nome or not self.itens:
+            return self.dizer("Marque os programas e dê um nome ao grupo.")
+        sem = [i.nome for i in self.itens if not i.desktop]
+        if sem:
+            return self.dizer("Não sei como abrir " + ", ".join(sem) + ". Tire do layout para salvar o grupo.")
+        ja = nome in self.dados["grupos"]
+        self.dados["grupos"][nome] = [i.dados() for i in self.itens]
+        self.gravar("Grupo atualizado." if ja else "Grupo salvo.")
+        self.listar_grupos()
 
-    def excluir(self):
-        nome = self.grupos.atual
-        if nome:
-            self.dados["grupos"].pop(nome)
-            self.guardar("Grupo excluído.")
-            self.listar()
+    def excluir(self, nome):
+        self.dados["grupos"].pop(nome, None)
+        self.gravar(f"Grupo “{nome}” excluído.")
+        self.listar_grupos()
 
-    def abrir(self):
-        nome = self.grupos.atual
-        if nome:
-            self.aviso.set_text("Abrindo o grupo…")
-            posicoes.abrir_grupo(self.dados["grupos"][nome], janelas, acao, lambda erros:
-                self.aviso.set_text("Não consegui abrir " + ", ".join(erros) if erros else "Grupo aberto."))
+    def abrir(self, nome):
+        self.montar(self.dados["grupos"][nome])
+
+    def abrir_agora(self):
+        self.montar([i.dados() for i in self.itens])
+
+    def montar(self, grupo):
+        if not any(a["layout"] == "stacking" and a["focused"] for a in pedido("workspaces") or []):
+            return self.dizer("No modo Tile as janelas se arrumam sozinhas. Os grupos valem no modo Tradicional.")
+        self.dizer("Abrindo…")
+        self.agora.set_sensitive(False)
+        def fim(erros):
+            self.acertar()
+            self.dizer("Não consegui arrumar: " + ", ".join(erros) if erros else "Pronto.")
+        posicoes.abrir_grupo(grupo, janelas, acao, fim, telas)
 
 
 if __name__ == "__main__":

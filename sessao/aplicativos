@@ -25,6 +25,7 @@ APPS = {  # só estes nomes chegam ao apt
     "gurim-teclado": ("Teclado", "Luzes e teclas"), "gurim-certificados": ("Certificados", "Certificado digital"), "gurim-update": ("Update", "Atualizações"),
     "gurim-store": ("Store", "Loja de aplicativos"), "gurim-converter": ("Converter", "Áudio, vídeo e imagem"), "gurim-recovery": ("Recovery", "Recuperar o sistema"),
     "gurim-davinci": ("DaVinci", "Preparar o DaVinci Resolve"),
+    "gurim-safe": ("Safe", "Cofre de senhas"), "gurim-action": ("Action", "Barra inteligente"),
 }
 
 

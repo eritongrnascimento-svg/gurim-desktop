@@ -89,10 +89,13 @@ papel | Aparência | preferences-desktop-wallpaper | Papel de parede | Imagem da
 - login | system-users | Imagem da tela de login | Pede a sua senha | fundo login entrada sddm
 janelas | Aparência | focus-windows | Janelas | Como as janelas abrem, encaixam e se movem. | kwinoptions kwinrules kwindecoration kwineffects kwintabbox kwinscreenedges kwin_effects
 - organizar | view-grid | Modo Tile | Põe as janelas lado a lado | tradicional mosaico lado organizar
-- posicoes | window-new | Posições e grupos | Salve a posição de um app ou abra vários juntos | grupos salvar organizar posição
+- posicoes | window-new | Posições e grupos | Monte um grupo e abra tudo no lugar | grupos salvar organizar posição layout arrastar juntos
+- centro | format-justify-center | Abrir no centro da tela | | centralizar meio janela nova posição automática
 - lado | view-dual | Lado dos botões | | fechar minimizar maximizar esquerda direita
 - foco | input-mouse | Ativar a janela | | passar mouse clicar foco
 - encaixe | view-dual | Encaixar ao arrastar para a borda | | metade snap zonas
+- barra | view-grid | Layouts ao arrastar | Solte a janela num lugar da barra do topo | snap barra encaixar grade
+- botoes | window-new | Layouts nos botões da janela | Pare o mouse em fechar ou maximizar | snap encaixar minimizar grade
 - opaca | view-conceal | Transparência ao arrastar | | opacidade
 tile | Aparência | view-grid | Modo Tile | As janelas se arrumam sozinhas, lado a lado. | kwin_tiling
 - t_ligar | view-grid | Usar o modo Tile | | ligar desligar tradicional mosaico lado a lado
@@ -116,6 +119,8 @@ animacoes | Aparência | media-playback-start | Animações | Como as janelas ab
 - an_ritmo | power-profile-performance | Ritmo | | suave rápido elástico curva
 - veloc | appointment-soon | Duração | | rápido lento velocidade
 - gelatina | weather-windy | Janela gelatina | Balança ao arrastar | instável efeito wobbly
+- ent_anima | media-playback-start | Entrada suave | O passarinho voa até tudo ficar pronto | login iniciar cortina gurim
+- ent_som | audio-volume-high | Som ao entrar | Três notas curtas | login iniciar barulho música
 areas | Aparência | view-app-grid | Áreas de trabalho | Áreas, visão geral e os ícones que aparecem. | kwin_virtualdesktops
 - quantas | view-app-grid | Quantas áreas | Em cada tela | desktops virtuais número
 - volta | media-playlist-repeat | Da última voltar à primeira | | circular
@@ -180,6 +185,7 @@ acesso | Sistema | preferences-desktop-accessibility | Acessibilidade | Ajustes 
 - a_mov | media-playback-pause | Reduzir movimento | Desliga as animações | efeitos
 - a_mono | audio-volume-high | Som em mono | | ouvir ouvido
 - a_leitor | audio-speakers | Leitor de tela | Lê o que está na tela | orca cego voz
+- a_teclado | input-keyboard | Teclado na tela | Por toque ou mouse | virtual digitar onboard acessibilidade
 sobre | Sistema | computer | Sobre e drivers | O computador, a placa de vídeo e as atualizações. | about-distro energyinfo
 - pc | computer | Este computador | | processador memória disco versão
 - agora | utilities-system-monitor | Agora | | uso cpu ram

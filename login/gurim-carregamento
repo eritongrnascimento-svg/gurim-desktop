@@ -1,0 +1,41 @@
+#!/bin/sh
+# Troca a animação de quando o PC liga pela do Gurim, e devolve a de antes. Uso: gurim-carregamento ligar|desligar|estado|atualizar (com sudo)
+set -u
+M=/usr/share/plymouth/themes/gurim-voo/gurim-voo.plymouth L=/usr/share/plymouth/themes/default.plymouth P=/var/lib/gurim-login
+atual() { update-alternatives --query default.plymouth 2>/dev/null | sed -n 's/^Value: //p'; }
+marca() { cat /usr/share/plymouth/themes/gurim-voo/* 2>/dev/null | sha256sum | cut -d' ' -f1; }
+gravar() { [ -x /usr/sbin/update-initramfs ] || return 0; update-initramfs -u; }
+serve() { [ -r "$M" ] && command -v plymouth >/dev/null && [ -e "$(plymouth --get-splash-plugin-path 2>/dev/null)/script.so" ]; }
+tirar() { # devolve a de antes, se ela ainda existir
+  antes=$(cat "$P/carregamento-antes" 2>/dev/null)
+  if [ "$(atual)" = "$M" ]; then
+    if [ -n "$antes" ] && [ -e "$antes" ]; then update-alternatives --quiet --set default.plymouth "$antes"; else update-alternatives --quiet --auto default.plymouth; fi
+  fi
+  update-alternatives --quiet --remove default.plymouth "$M" 2>/dev/null
+  rm -f "$P/carregamento-antes" "$P/carregamento-marca"
+}
+ligar() {
+  serve || { echo "Este PC não tem a peça que mostra a animação ao ligar. Nada mudou."; return 0; }
+  mkdir -p "$P"; rm -f "$P/carregamento-nao"; a=$(atual)
+  if [ "$a" = "$M" ]; then
+    [ "$(cat "$P/carregamento-marca" 2>/dev/null)" != "$(marca)" ] || return 0
+  else
+    # Um tema que a pessoa escolheu fica como está. Só troca o do Gurim ou o do sistema.
+    case $a in ''|*/themes/gurim/*|*/themes/bgrt/*|*/themes/spinner/*|*/themes/mint-logo/*) ;; *) echo "O PC usa outra animação ao ligar ($a). Ela fica."; return 0 ;; esac
+    printf '%s\n' "$a" > "$P/carregamento-antes"
+    update-alternatives --quiet --install "$L" default.plymouth "$M" 50 && update-alternatives --quiet --set default.plymouth "$M" || { tirar; echo "Não consegui trocar a animação. Ficou a de antes." >&2; return 0; }
+  fi
+  if gravar; then marca > "$P/carregamento-marca"; else echo "Não consegui preparar a animação. Voltei à de antes." >&2; tirar; gravar; fi
+}
+case "${1:-}" in
+  estado) [ "$(atual)" = "$M" ] && echo "Animação do Gurim ao ligar: ligada." || echo "Animação do Gurim ao ligar: desligada."; exit 0 ;;
+  ligar|desligar|atualizar|remover) [ "$(id -u)" = 0 ] || { echo "Use: sudo gurim-login carregamento $1" >&2; exit 1; } ;;
+  *) echo "Use: sudo gurim-login carregamento ligar ou desligar" >&2; exit 1 ;;
+esac
+case $1 in
+  ligar) ligar ;;
+  atualizar) [ -e "$P/carregamento-nao" ] || ligar ;;  # a pessoa desligou: uma versão nova não liga de novo
+  desligar) usava=$(atual); tirar; mkdir -p "$P"; : > "$P/carregamento-nao"; [ "$usava" != "$M" ] || gravar ;;
+  remover) usava=$(atual); tirar; [ "$usava" != "$M" ] || gravar ;;
+esac
+exit 0

@@ -12,7 +12,7 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
-VERSAO=0.1.0-beta2.8
+VERSAO=0.1.0-beta2.9
 REPO=https://github.com/eritongrnascimento-svg/gurim-desktop
 ORIGEM=$REPO/releases/download/v$VERSAO
 DEB=${VERSAO/-/\~}
@@ -85,7 +85,7 @@ confere() { # pasta: assinatura oficial primeiro, depois o SHA-256 de cada arqui
 }
 
 instalar() {
-  local d a p v prev raiz
+  local d a p v prev raiz base=()
   d=$(mktemp -d); mkdir -m 700 "$d/gpg"
   # shellcheck disable=SC2064
   trap "rm -rf -- '$d'" EXIT
@@ -106,6 +106,12 @@ instalar() {
   pergunta
   sudo -v || para "sem a senha de administrador não dá para instalar."
   sudo apt-get update < /dev/null || diz "Aviso: um dos repositórios não respondeu. Continuo com a lista que já estava no PC."
+  # As cores e a barra vêm destas duas peças. O apt não as atualiza sozinho quando a antiga ainda é aceita, e o painel saía com o tema quebrado.
+  for p in gurim-comum ilha; do
+    a=$(versao_de "$p"); v=$(apt-cache policy "$p" 2>/dev/null | sed -n '3s/.*: //p')
+    if [ -n "$a" ] && [ -n "$v" ] && dpkg --compare-versions "$v" gt "$a"; then base+=("$p"); fi
+  done
+  [ ${#base[@]} = 0 ] || diz "Também vou atualizar: ${base[*]}."
   # Cópia que só o administrador altera, conferida de novo: nada muda entre a conferência e a instalação.
   raiz=$(sudo mktemp -d /var/tmp/gurim-desktop.XXXXXX)
   # shellcheck disable=SC2064
@@ -115,9 +121,9 @@ instalar() {
     sudo install -m 644 "$d/$a" "$raiz/$a"
     awk -v a="$a" '$2 == a {print $1}' "$d/SHA256SUMS" | grep -qxF "$(sha256sum "$raiz/$a" | cut -d' ' -f1)" || para "$a mudou depois de conferido. Nada foi instalado."
   done
-  prev=$(apt-get -s --no-remove install "${ARQUIVOS[@]/#/$raiz/}" < /dev/null 2>&1) || para "$(printf 'o sistema não aceita estes pacotes:\n%s' "$(tail -8 <<< "$prev")")"
+  prev=$(apt-get -s --no-remove install "${ARQUIVOS[@]/#/$raiz/}" "${base[@]}" < /dev/null 2>&1) || para "$(printf 'o sistema não aceita estes pacotes:\n%s' "$(tail -8 <<< "$prev")")"
   ! grep -q '^Remv ' <<< "$prev" || para "a instalação removeria outros programas."
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${de_novo[@]}" "${ARQUIVOS[@]/#/$raiz/}" < /dev/null || para "a instalação não terminou. A tela de login não foi trocada. Para consertar: sudo apt-get -f install"
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${de_novo[@]}" "${ARQUIVOS[@]/#/$raiz/}" "${base[@]}" < /dev/null || para "a instalação não terminou. A tela de login não foi trocada. Para consertar: sudo apt-get -f install"
   for p in "${PACOTES[@]}"; do [ "$(versao_de "$p")" = "$DEB" ] || para "o $p não ficou instalado. A tela de login não foi trocada."; done
   if [ "$login" = 1 ] && [ ! -e /etc/sddm.conf.d/zz-gurim-login.conf ]; then
     sudo gurim-login ativar || para "o Gurim Desktop está instalado, mas a tela de login não ligou. A de antes continua valendo."

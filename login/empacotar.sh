@@ -13,7 +13,8 @@ gzip -9n -c empacotamento/changelog > "$p/usr/share/doc/$nome/changelog.gz"
 install -Dm755 gurim-login "$p/usr/bin/gurim-login"
 install -d "$p/usr/share/sddm/themes/gurim-login"; cp -r tema/. "$p/usr/share/sddm/themes/gurim-login/"
 ln -s /var/lib/gurim-login/theme.conf.user "$p/usr/share/sddm/themes/gurim-login/theme.conf.user"
-install -Dm755 -t "$p/usr/lib/gurim-login" gurim-login-tema gurim-login-servico gurim-login-imagem gurim-login-fundo gurim-login-prova gurim-manutencao
+install -Dm755 -t "$p/usr/lib/gurim-login" gurim-login-tema gurim-login-servico gurim-login-imagem gurim-login-fundo gurim-login-prova gurim-manutencao gurim-carregamento
+install -Dm644 -t "$p/usr/share/plymouth/themes/gurim-voo" carregamento/*
 install -Dm644 -t "$p/usr/share/wayland-sessions" zz-gurim-manutencao.desktop
 install -Dm644 -t "$p/usr/share/applications" io.github.gurim.LoginFundo.desktop
 install -Dm644 -t "$p/usr/lib/systemd/system" gurim-login.socket gurim-login@.service gurim-login-prova.service gurim-login-confirma.service

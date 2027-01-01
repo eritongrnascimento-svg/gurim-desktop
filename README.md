@@ -50,7 +50,7 @@ Relate problemas em [Issues](https://github.com/eritongrnascimento-svg/gurim-des
 - Área de trabalho com ícones, atalhos e menu; janelas no modo Tradicional ou Tile.
 - Configurações próprias, com busca no GurimPad.
 - Vidro, Translúcido e Opaco na Ilha, nas Configurações e nos apps do Gurim. O vidro pode mostrar o papel de parede ou as janelas de trás.
-- Animações à escolha, com cinco jeitos de minimizar.
+- Animações à escolha, com cinco jeitos de minimizar. Ao ligar o PC, um passarinho voa do carregamento até a tela de login e a área de trabalho. Desligar: `sudo gurim-login carregamento desligar` (ao ligar) e Configurações > Animações (ao entrar).
 - Tela de bloqueio e de login com senha ou PIN, pedido de senha, aviso de app travado e pergunta ao conectar outra tela.
 
 ![Configurações](capturas/3-configuracoes.webp)
@@ -67,7 +67,7 @@ As capturas são reais, feitas em ambiente de teste.
 
 - Foi usada em um PC com NVIDIA. Ainda não foi testada em placas AMD e Intel.
 - Faltam lupa, teclado na tela fora do bloqueio e o espelhamento de telas.
-- Um programa que já roda na sua conta ainda pode chamar as ferramentas autorizadas (`grim`, `wl-paste`) para ver a tela ou o que foi copiado.
+- Um programa que já roda na sua conta ainda pode chamar as ferramentas autorizadas (`grim`, `wl-paste`) para ver a tela ou o que foi copiado. Com o Gurim Teclado Virtual instalado, também pode usar o ajudante dele para digitar.
 - O Gurim Files já aberto só muda de acabamento quando é aberto de novo.
 - Na primeira entrada, uma tela oferece os apps do Gurim que você ainda não tem. Nenhum é obrigatório.
 - Gravar a tela pelo Gurim Captura precisa da versão 1.3.2 ou mais nova do app. Compartilhar a tela ou uma janela com outros programas funciona, com 59 imagens diferentes por segundo no OBS a 60 quadros, em uma tela virtual de 60 Hz.

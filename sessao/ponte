@@ -568,7 +568,7 @@ class Ponte:
         self.con = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.laco = GLib.MainLoop()
         self.janelas, self.telas, self.areas, self.teclado = [], [], [], {}
-        self.aberturas = posicoes.Aberturas(acao)
+        self.aberturas = posicoes.Aberturas(acao, lambda: compositor({"cmd": "windows"}) or [], lambda: self.telas, lambda: painel("janelas").get("centro") is not False)
         self.ultimo = self.ultimas_areas = None
         self.vez = 0           # cada recarga do "script" invalida as perguntas anteriores
         self.agendado = False
@@ -642,7 +642,7 @@ class Ponte:
             tipo, valor = e.get("event"), e.get("data")
             if tipo == "windows":
                 self.janelas = valor
-                self.aberturas.atualizar(valor, self.areas)
+                self.aberturas.atualizar(valor, self.areas, self.telas)
             elif tipo == "outputs":
                 mudou = {t["name"] for t in valor} != {t["name"] for t in self.telas}
                 self.telas = valor
@@ -1062,7 +1062,7 @@ class Ponte:
         """Arranjo, botões e janelas soltas escolhidos no painel. Trocar o arranjo não liga o Tile."""
         gosto = painel("tile")
         try:
-            tile.gravar_regras(gosto)
+            tile.gravar_regras(gosto, painel("janelas").get("centro") is not False)
         except OSError as e:
             print("tile:", e, file=sys.stderr)
         arranjo, fracao = tile.layout(gosto), self.postos.get(FRACAO)

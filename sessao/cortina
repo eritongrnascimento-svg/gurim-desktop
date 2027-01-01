@@ -1,0 +1,159 @@
+#!/usr/bin/python3 -I
+"""A entrada suave: cobre a tela com o escuro do login, espera a Ilha ficar pronta e some devagar. Roda uma vez por entrada.
+
+É só uma imagem por cima: não recebe mouse nem teclado. Se ela falhar ou demorar, a área de trabalho aparece do mesmo jeito.
+"""
+import json, math, os, subprocess, sys, threading
+CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+AQUI = os.path.dirname(os.path.realpath(__file__))
+DADOS = os.environ.get("GURIM_ENTRADA_DADOS", "/usr/share/gurim-desktop/entrada")
+try:
+    with open(os.path.join(CONF, "gurim-desktop/painel.json"), encoding="utf-8") as f:
+        ESCOLHA = json.load(f).get("entrada")
+except (OSError, ValueError, AttributeError):
+    ESCOLHA = None
+ESCOLHA = ESCOLHA if isinstance(ESCOLHA, dict) else {}
+SOM = os.path.join(DADOS, "entrada.flac")
+
+
+def tocar():
+    if ESCOLHA.get("som", True):
+        try:
+            return subprocess.Popen(["pw-play", SOM], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+
+
+def avisar_pronta():
+    """Diz ao systemd que a tela já está coberta: a área de trabalho pode ligar por baixo."""
+    onde = os.environ.get("NOTIFY_SOCKET")
+    if onde:
+        import socket
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            try:
+                s.sendto(b"READY=1", "\0" + onde[1:] if onde.startswith("@") else onde)
+            except OSError:
+                pass
+
+
+def esperar(p):
+    try:
+        p and p.wait(6)
+    except subprocess.TimeoutExpired:
+        p.kill()
+
+
+if not ESCOLHA.get("animacao", True):
+    avisar_pronta()
+    esperar(tocar())
+    sys.exit(0)
+
+import cairo, gi  # noqa: E401, E402
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell as Camada  # noqa: E402
+
+LIMITE, SOME = 5.0, 0.75  # segundos: o máximo que espera e o tempo de sumir
+ESCURO = (0x06 / 255, 0x0C / 255, 0x1C / 255)
+
+
+class Cortina:
+    def __init__(self):
+        self.inicio, self.abre, self.som, self.janelas, self.avisou = GLib.get_monotonic_time(), 0, None, [], False
+        self.ave = cairo.ImageSurface.create_from_png(os.path.join(DADOS, "ave.png"))
+        self.halo = cairo.ImageSurface.create_from_png(os.path.join(DADOS, "halo.png"))
+        d = Gdk.Display.get_default()
+        for n in range(d.get_n_monitors()):
+            self.cobrir(d.get_monitor(n))
+        d.connect("monitor-added", lambda _d, m: self.cobrir(m))
+        threading.Thread(target=self.vigiar, daemon=True).start()
+        GLib.timeout_add(int(LIMITE * 1000), self.abrir)
+        GLib.timeout_add(int((LIMITE + 4) * 1000), Gtk.main_quit)
+
+    def agora(self):
+        return (GLib.get_monotonic_time() - self.inicio) / 1e6
+
+    def cobrir(self, monitor):
+        j = Gtk.Window(app_paintable=True)
+        j.set_visual(j.get_screen().get_rgba_visual() or j.get_screen().get_system_visual())
+        Camada.init_for_window(j)
+        Camada.set_namespace(j, "gurim-entrada")
+        Camada.set_monitor(j, monitor)
+        Camada.set_layer(j, Camada.Layer.OVERLAY)
+        Camada.set_exclusive_zone(j, -1)
+        Camada.set_keyboard_mode(j, Camada.KeyboardMode.NONE)
+        for lado in (Camada.Edge.TOP, Camada.Edge.BOTTOM, Camada.Edge.LEFT, Camada.Edge.RIGHT):
+            Camada.set_anchor(j, lado, True)
+        j.connect("draw", self.pintar)
+        j.connect("realize", lambda w: w.get_window().input_shape_combine_region(cairo.Region(), 0, 0))
+        j.show_all()
+        j.input_shape_combine_region(cairo.Region())
+        j.add_tick_callback(lambda w, _r: (w.queue_draw(), True)[1])
+        self.janelas.append(j)
+
+    def vigiar(self):
+        """A barra da Ilha já está na tela? Roda ao lado, para não travar o voo."""
+        umbriel = os.environ.get("GURIM_UMBRIEL", os.path.join(AQUI, "bin/umbriel"))
+        while self.agora() < LIMITE:
+            try:
+                r = subprocess.run([umbriel, "layers", "--json"], capture_output=True, timeout=2, check=False).stdout
+                camadas = [c for c in json.loads(r) if c.get("mapped")]
+                if any(c.get("namespace") == "dock" for c in camadas) and any(c.get("layer") == "background" for c in camadas):
+                    GLib.timeout_add(350, self.abrir)
+                    return
+            except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
+                pass
+            GLib.usleep(120000)
+
+    def abrir(self):
+        if not self.abre:
+            self.abre = self.agora()
+            self.som = tocar()
+            GLib.timeout_add(int(SOME * 1000) + 80, self.fim)
+        return False
+
+    def fim(self):
+        for j in self.janelas:
+            j.hide()
+        threading.Thread(target=lambda: (esperar(self.som), GLib.idle_add(Gtk.main_quit)), daemon=True).start()
+        return False
+
+    def pintar(self, j, cr):
+        t = self.agora()
+        v = min(1, (t - self.abre) / SOME) if self.abre else 0
+        v = v * v * (3 - 2 * v)
+        l, a = j.get_allocated_width(), j.get_allocated_height()
+        u = max(.6, min(l / 1920, a / 1080))
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(*ESCURO, 1 - v)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        # Numa entrada rápida o passarinho nem chega a aparecer.
+        forca = max(0, min(1, (t - .35) / .5)) * max(0, 1 - v * 1.6)
+        if forca > 0:
+            x, y = l / 2 + 260 * v * u, a / 2 + (-85 + math.sin(t * 2.6) * 6 - 120 * v) * u
+            cr.save()
+            cr.translate(l / 2, a / 2 - 85 * u)
+            cr.scale(u, u)
+            cr.set_source_surface(self.halo, -240, -240)
+            cr.paint_with_alpha(forca)
+            cr.restore()
+            cr.translate(x, y)
+            e = 259 / 320 * u * (1 + .5 * v)
+            cr.scale(e, e)
+            cr.rectangle(-160, -160, 320, 320)
+            cr.clip()
+            cr.set_source_surface(self.ave, -160 - 320 * (int(t * 55) % 16), -160)
+            cr.paint_with_alpha(forca)
+        if not self.avisou:
+            self.avisou = True
+            GLib.idle_add(avisar_pronta)
+        return True
+
+
+if Gdk.Display.get_default() is None or not Camada.is_supported():
+    avisar_pronta()
+    sys.exit(0)
+Cortina()
+Gtk.main()

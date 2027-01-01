@@ -88,12 +88,7 @@ physics = true
 [[layer_rule]]
 blur_optimized = false
 blur_popups = true
-# Em modo Tradicional, janelas flutuantes comuns começam no centro da área útil.
-[[window_rule]]
-match.is_dialog = false
-match.is_fullscreen = false
-match.is_maximized = false
-default_position = { x = 0, y = 0, anchor = "center" }
+# Abrir no centro da tela é uma escolha do painel: a regra vem de tile.py.
 # Maximizada, a janela ocupa a área toda: sem canto redondo.
 [[window_rule]]
 match.is_maximized = true
