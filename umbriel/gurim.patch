@@ -2027,10 +2027,24 @@ index d351590..e1c08a9 100644
      m_backgroundUpdate.notify = onBackgroundUpdate;
      if (!wlr_scene_node_add_update_listener(
 diff --git a/src/overview/overview.cpp b/src/overview/overview.cpp
-index 38a42c6..238f35c 100644
+index 38a42c6..4b04c86 100644
 --- a/src/overview/overview.cpp
 +++ b/src/overview/overview.cpp
-@@ -574,6 +574,7 @@ namespace umbriel {
+@@ -516,6 +516,13 @@ namespace umbriel {
+             static_cast<double>(card.box.height),
+         }
+     );
++    // Gurim: a card left out of the spread (by a search, for one) has faded out completely. Its glass does not follow the
++    // opacity when the client asked for it, and stayed behind as a blurred panel over the other windows.
++    if (m_spread && !card.spread.included && pose.opacity <= 0.0F) {
++      hide();
++      syncCardEffects(card);
++      return;
++    }
+     const int contentW = card.box.width;
+     const int contentH = card.box.height;
+     wlr_scene_node_set_position(&card.tree->node, card.box.x, card.box.y);
+@@ -574,6 +581,7 @@ namespace umbriel {
        const bool fits =
            contentW >= card.badgeWidth + 2 * kBadgeMargin && contentH + titleBarH >= card.badgeHeight + 2 * kBadgeMargin;
        const bool badgeOn = !card.shortcut.empty()
@@ -2038,7 +2052,16 @@ index 38a42c6..238f35c 100644
            && matched
            && fits
            && !m_closing
-@@ -733,6 +734,7 @@ namespace umbriel {
+@@ -692,7 +700,7 @@ namespace umbriel {
+       const pixman_region32_t* clientRegion = m_server->backgroundEffect() != nullptr && entry->isRoot
+           ? m_server->backgroundEffect()->region(surface)
+           : nullptr;
+-      card.blur.setAlpha(1.0F);
++      card.blur.setAlpha(m_spread && !card.spread.included ? cardOpacity : 1.0F);
+       card.blur.update(
+           card.tree, surface, blurBox, geometry, contentCorners, nullptr, view->blurOptions(), entry->buffer->opacity,
+           entry->buffer, ClientBlurRegion{.region = clientRegion, .source = geometry}
+@@ -733,6 +741,7 @@ namespace umbriel {
        const float clear[4] = {};
        controls.closeBackground = wlr_scene_rect_create(controls.tree, 1, 1, clear);
        controls.captionBackground = wlr_scene_rect_create(controls.tree, 1, 1, clear);
@@ -2046,7 +2069,7 @@ index 38a42c6..238f35c 100644
      }
      wlr_scene_node_set_enabled(&controls.tree->node, true);
      wlr_scene_node_raise_to_top(&controls.tree->node);
-@@ -741,6 +743,24 @@ namespace umbriel {
+@@ -741,6 +750,24 @@ namespace umbriel {
      const double scale = std::max(1.0, std::ceil(static_cast<double>(cardOutput(card)->wlr()->scale)));
      const auto& colors = config().colors;
  
@@ -2071,7 +2094,7 @@ index 38a42c6..238f35c 100644
      // Close button, in the top corner opposite the shortcut badge, sized, rounded, and colored like the title-bar
      // close button. Like the badge it draws unzoomed.
      const auto& style = config().appearance.titleBar;
-@@ -871,7 +891,8 @@ namespace umbriel {
+@@ -871,7 +898,8 @@ namespace umbriel {
        return;
      }
      const int pillX = (width - pillW) / 2;
@@ -2081,7 +2104,7 @@ index 38a42c6..238f35c 100644
      if (controls.captionBackground != nullptr) {
        wlr_scene_rect_set_size(controls.captionBackground, pillW, pillH);
        wlr_scene_node_set_position(&controls.captionBackground->node, pillX, pillY);
-@@ -1088,6 +1109,7 @@ namespace umbriel {
+@@ -1088,6 +1116,7 @@ namespace umbriel {
        return;
      }
      const SpreadStrip strip = spreadStripLayout(state, metrics);
@@ -2089,7 +2112,7 @@ index 38a42c6..238f35c 100644
      while (state.stripTiles.size() > strip.tiles.size()) {
        StripTile& tile = state.stripTiles.back();
        // The wallpaper copies go with the tree and drop out of their sources' mirrors.
-@@ -1198,7 +1220,13 @@ namespace umbriel {
+@@ -1198,7 +1227,13 @@ namespace umbriel {
        const std::string& name = tile.workspace->name();
        const std::string markup = std::format(
            "<span foreground='{}'{}>{}</span>", rgbaHex(colors.textPrimary), active ? " weight='bold'" : "",
@@ -2104,7 +2127,7 @@ index 38a42c6..238f35c 100644
        );
        const int maxWidth = label.width;
        if (markup != tile.labelMarkup || maxWidth != tile.labelMaxWidth || scale != tile.labelScale) {
-@@ -1241,6 +1269,76 @@ namespace umbriel {
+@@ -1241,6 +1276,76 @@ namespace umbriel {
      }
    }
  
@@ -2181,7 +2204,7 @@ index 38a42c6..238f35c 100644
    void Overview::layoutCardMini(Card& card, const View* liveTarget) const {
      if (card.miniTree == nullptr) {
        return;
-@@ -1805,6 +1903,9 @@ namespace umbriel {
+@@ -1805,6 +1910,9 @@ namespace umbriel {
      state.closeSnapshots.clear();
      wlr_scene_node_destroy(&state.tree->node);
      state.tree = nullptr;
@@ -2191,7 +2214,7 @@ index 38a42c6..238f35c 100644
    }
  
    void Overview::destroyCard(Card* card) {
-@@ -2653,6 +2754,7 @@ namespace umbriel {
+@@ -2653,6 +2761,7 @@ namespace umbriel {
      m_spreadOutput = nullptr;
      m_spreadSelected = nullptr;
      m_spreadOrder.clear();
@@ -2199,7 +2222,7 @@ index 38a42c6..238f35c 100644
      m_spreadLayoutDirty = true;
      m_spreadClosePressed = false;
      m_spreadBackgroundPressed = false;
-@@ -3529,7 +3631,7 @@ namespace umbriel {
+@@ -3529,7 +3638,7 @@ namespace umbriel {
        if (m_spreadDragCard != nullptr) {
          m_spreadDragX = lx;
          m_spreadDragY = ly;
@@ -2208,7 +2231,7 @@ index 38a42c6..238f35c 100644
          applyProgress();
          return;
        }
-@@ -3543,7 +3645,7 @@ namespace umbriel {
+@@ -3543,7 +3652,7 @@ namespace umbriel {
            m_spreadDragCard = m_pressCard;
            m_spreadDragX = lx;
            m_spreadDragY = ly;

@@ -4,6 +4,7 @@ gurim-desktop (0.1.0~beta2.11) resolute; urgency=medium
   * VirtualBox: o botão de escolher a ISO volta a abrir a janela de arquivos, e o app aparece com o ícone certo na dock.
   * A janela de abrir e salvar arquivos aparece na frente de um app em tela cheia, como o Virt Manager e o GNOME Boxes.
   * Visão geral: dá para buscar mesmo com o Alt ainda apertado. A janela arrastada encolhe perto das áreas de trabalho, e a área escolhida acende.
+  * Visão geral: a busca não deixa mais um quadro embaçado no lugar de uma janela de vidro, como a do Gurim Files.
   * A cor de destaque volta a seguir o papel de parede, e a cor escolhida no painel vale também para os ícones.
   * Abre também em computadores e máquinas virtuais sem placa 3D ou sem o driver de vídeo, com os efeitos desligados.
   * VirtualBox com a aceleração 3D ligada: correção para a tela preta e para a queda da Ilha, ainda sem confirmação em uso real.
