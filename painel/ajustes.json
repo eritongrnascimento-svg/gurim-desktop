@@ -595,8 +595,14 @@
    "posicoes": {
     "icone": "window-new",
     "titulo": "Posições e grupos",
-    "sub": "Salve a posição de um app ou abra vários juntos",
-    "palavras": "grupos salvar organizar posição"
+    "sub": "Monte um grupo e abra tudo no lugar",
+    "palavras": "grupos salvar organizar posição layout arrastar juntos"
+   },
+   "centro": {
+    "icone": "format-justify-center",
+    "titulo": "Abrir no centro da tela",
+    "sub": "",
+    "palavras": "centralizar meio janela nova posição automática"
    },
    "lado": {
     "icone": "view-dual",
@@ -615,6 +621,18 @@
     "titulo": "Encaixar ao arrastar para a borda",
     "sub": "",
     "palavras": "metade snap zonas"
+   },
+   "barra": {
+    "icone": "view-grid",
+    "titulo": "Layouts ao arrastar",
+    "sub": "Solte a janela num lugar da barra do topo",
+    "palavras": "snap barra encaixar grade"
+   },
+   "botoes": {
+    "icone": "window-new",
+    "titulo": "Layouts nos botões da janela",
+    "sub": "Pare o mouse em fechar ou maximizar",
+    "palavras": "snap encaixar minimizar grade"
    },
    "opaca": {
     "icone": "view-conceal",

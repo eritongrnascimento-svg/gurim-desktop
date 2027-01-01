@@ -127,7 +127,7 @@ class Guardado:
             self.d = {}
         if not isinstance(self.d, dict):
             self.d = {}
-        for p in ("compositor", "energia", "tile", "luz", "avisos", "visao", "mesa", "entrada"):
+        for p in ("compositor", "energia", "tile", "luz", "avisos", "visao", "mesa", "entrada", "janelas"):
             if not isinstance(self.d.get(p), dict):
                 self.d[p] = {}
 
@@ -1472,11 +1472,16 @@ class Painel(Gtk.ApplicationWindow):
         a, b, c, d = self.card(0, "Modo", True), self.card(0, "Botões e foco"), self.card(1, "Encaixe"), self.card(1, "Movimento")
         self.aj(a, "organizar", botao("Abrir", lambda: self.ir("tile")), sub="Ligado" if self.no_tile() else "Desligado")
         self.aj(a, "posicoes", botao("Gerenciar", lambda: abrir(os.path.join(L, "posicoes"))))
+        centro = self.p_ler("janelas", "centro", True) is not False
+        explica = lambda v: "As janelas novas abrem no meio" if v else "Cada uma abre onde estava da última vez"  # noqa: E731
+        self.aj(a, "centro", chave(centro, lambda v: (self.g.por("janelas", "centro", v), self.sub(self.linhas["centro"], explica(v)))), sub=explica(centro))
         k = "appearance.title_bar.button_position"
         self.aj(b, "lado", segmento([("left", "Esquerda"), ("right", "Direita")], self.c_ler(k, "right"), self.c_por(k)), sub="Nas janelas do Gurim e nas barras do sistema")
         k = "input.focus.follows_mouse"
         self.aj(b, "foco", segmento([("off", "Ao clicar"), ("sloppy", "Ao passar o mouse")], self.c_ler(k, "off"), self.c_por(k)))
         self.liga(c, "encaixe", "layout.stacking.drop_zones", True)
+        self.aj(c, "barra", chave(self.p_ler("janelas", "barra", True) is not False, self.c_por("barra", "janelas")))
+        self.aj(c, "botoes", chave(self.p_ler("janelas", "botoes", True) is not False, self.c_por("botoes", "janelas")))
         self.aj(c, "opaca", chave(float(self.c_ler("appearance.drag_opacity", 1)) < 1, lambda v: self.g.por("compositor", "appearance.drag_opacity", .8 if v else 1.0)))
         self.linha(d, "media-playback-start", "Animações", "Abrir, fechar e minimizar", botao("Escolher", lambda: self.ir("animacoes")))
 

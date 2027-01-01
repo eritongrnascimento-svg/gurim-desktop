@@ -20,13 +20,16 @@ def layout(gosto):
     return ARRANJOS.get(gosto.get("arranjo") if isinstance(gosto.get("arranjo"), str) else "", "dwindle")
 
 
-def regras(gosto):
+def regras(gosto, centro=True):
     """As regras de janela, em TOML. Uma escolha nova regrava o arquivo e o compositor relê sozinho."""
     qual = gosto.get("botoes")
     botoes = BOTOES.get(qual if isinstance(qual, str) else "", BOTOES["fechar"])
-    r = ["# Feito pelo Gurim Desktop a cada entrada. Mude em Configurações > Modo Tile.",
+    r = ["# Feito pelo Gurim Desktop a cada entrada. Mude em Configurações, nas páginas Janelas e Modo Tile.",
          "[[window_rule]]", 'match.layout = ["dwindle", "master", "scrolling"]', "title_bar_buttons = " + json.dumps(botoes),
          "[[window_rule]]", "match.app_id = " + json.dumps(SEMPRE), "default_floating = true"]
+    if centro:  # no modo Tradicional, janelas comuns começam no centro da área útil
+        r += ["[[window_rule]]", "match.is_dialog = false", "match.is_fullscreen = false", "match.is_maximized = false",
+              'default_position = { x = 0, y = 0, anchor = "center" }']
     if gosto.get("soltas") is not False:
         for campo, quais in (("app_id", SOLTAS), ("title", FLUTUANTE)):
             r += ["[[window_rule]]", f"match.{campo} = " + json.dumps(quais, ensure_ascii=False), "default_floating = true"]
@@ -34,11 +37,11 @@ def regras(gosto):
     return "\n".join(r) + "\n"
 
 
-def gravar_regras(gosto):
+def gravar_regras(gosto, centro=True):
     """No diretório da sessão, que some ao sair. Devolve o caminho."""
     pasta = os.path.join(os.environ["XDG_RUNTIME_DIR"], "gurim-desktop")
     os.makedirs(pasta, mode=0o700, exist_ok=True)
-    alvo, texto = os.path.join(pasta, "tile.toml"), regras(gosto)
+    alvo, texto = os.path.join(pasta, "tile.toml"), regras(gosto, centro)
     try:
         with open(alvo, encoding="utf-8") as f:
             if f.read() == texto:

@@ -1395,6 +1395,11 @@ def main():
     GLib.set_prgname("gurim-desktop-mesa")
     V.ligar(CSS)
     mesa = Mesa()  # noqa: F841
+    try:
+        import layouts
+        mesa.layouts = layouts.Layouts()
+    except Exception as e:  # sem a barra de layouts, a área de trabalho continua inteira
+        print("layouts:", repr(e), file=sys.stderr)
     for s in (signal.SIGTERM, signal.SIGINT):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, s, Gtk.main_quit)
     GLib.idle_add(avisar_systemd)

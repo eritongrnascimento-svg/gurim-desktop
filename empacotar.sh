@@ -62,7 +62,7 @@ nm -D --defined-only "$b/lib/libwlroots-0.20.so" | awk '$NF == "wlr_drm_backend_
 cp -r "$o/share" "$b/share"; rm -rf "$b/share/wayland-sessions"
 install -m755 sessao/grade sessao/posicoes sessao/sessao sessao/preparar sessao/escolher-arquivos sessao/escolher-tela sessao/bandeja sessao/bloquear sessao/carteira sessao/ponte sessao/aparelhos sessao/sair sessao/copiados sessao/mesa sessao/sem-plasma sessao/aquecer sessao/avisos sessao/pedir-senha sessao/aplicativos sessao/visao-geral sessao/abrir-app sessao/cortina "$b/"
 install -Dm755 reparar.sh "$p/usr/bin/gurim-desktop-reparar"
-install -m644 sessao/papeis.py sessao/ponteiros.py sessao/posicoes.py sessao/tile.py sessao/visual.py sessao/bloqueio.py sessao/ilharc.py "$b/"
+install -m644 sessao/papeis.py sessao/ponteiros.py sessao/posicoes.py sessao/tile.py sessao/visual.py sessao/bloqueio.py sessao/ilharc.py sessao/layouts.py "$b/"
 # A tela de bloqueio tem programa próprio: só um arquivo do administrador pode ser autorizado a trancar a tela.
 gcc -O2 -Wall -fPIE -pie -Wl,-z,relro,-z,now -s -o "$b/tela-bloqueio" sessao/tela-bloqueio.c -Wl,--no-as-needed -l:libgtk4-layer-shell.so.0 -l:libpython3.14.so.1.0
 chmod 755 "$b/tela-bloqueio"

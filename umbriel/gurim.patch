@@ -1,3 +1,15 @@
+diff --git a/docs/user/ipc.md b/docs/user/ipc.md
+index 8609e50..53ab56d 100644
+--- a/docs/user/ipc.md
++++ b/docs/user/ipc.md
+@@ -193,6 +193,7 @@ The connection first receives the current state of each family, then a new snaps
+ | `screencast`      | Manual target and focus-following screencast commands                                                                                             |
+ | `layers`          | Layer-shell surfaces appearing, mapping, closing, moving, resizing, or taking and losing the keyboard                                             |
+ | `outputs`         | Outputs appearing or leaving, enablement, power, mode, position, scale, transform, variable refresh, HDR, usable area, focus, or active workspace |
++| `snap`            | A window dragged near the top of an output, its drop, or the pointer resting on the window buttons (Gurim)                                        |
+ 
+ Payloads are full snapshots rather than deltas. Replace local state with the newest event instead of trying to merge increments. Identical consecutive payloads are omitted. `windows`, `workspaces`, `layers`, and `outputs` send at most one snapshot every 16 ms, so a burst of changes skips intermediate states and always ends with the newest one.
+ 
 diff --git a/meson.build b/meson.build
 index a385f77..0c3ccad 100644
 --- a/meson.build
@@ -1710,11 +1722,89 @@ index 0000000..95c94ba
 +  };
 +
 +} // namespace gurim
+diff --git a/src/input/cursor.cpp b/src/input/cursor.cpp
+index fa44621..c0b5e0f 100644
+--- a/src/input/cursor.cpp
++++ b/src/input/cursor.cpp
+@@ -190,6 +190,9 @@ namespace umbriel {
+     if (m_dropZoneDwellTimer != nullptr) {
+       wl_event_source_remove(m_dropZoneDwellTimer);
+     }
++    if (m_snapTimer != nullptr) {
++      wl_event_source_remove(m_snapTimer);
++    }
+     if (m_dataDragEdgeScrollTimer != nullptr) {
+       wl_event_source_remove(m_dataDragEdgeScrollTimer);
+     }
+@@ -838,6 +841,7 @@ namespace umbriel {
+ 
+   void Cursor::resetMode() {
+     clearDropZonePreview();
++    snapClear();
+     hideMoveHint();
+     cancelDataDragEdgeScroll();
+     View* view = grabbedView();
+@@ -1332,6 +1336,7 @@ namespace umbriel {
+         processMove();
+         updateDropTarget();
+         updateDropZonePreview();
++        snapDrag(false);
+         updateDataDragEdgeScroll();
+         // A toplevel drag moves a real window while wlroots keeps delivering
+         // data-device enter and motion to the surfaces underneath it.
+@@ -1419,6 +1424,8 @@ namespace umbriel {
+     }
+ 
+     const auto frameHit = m_server->ssdFrameAt(hit);
++    const View* snapView = frameHit ? frameHit->view : view;
++    snapHover(layer == nullptr && seat->drag == nullptr ? snapView : nullptr);
+     View* frameView = frameHit ? frameHit->view : nullptr;
+     if (m_ssdHoverView != frameView && m_ssdHoverView != nullptr && m_ssdHoverView->ssdFrame() != nullptr) {
+       m_ssdHoverView->ssdFrame()->setHovered(SsdFramePart::None);
+diff --git a/src/input/cursor.h b/src/input/cursor.h
+index 4f7dbcf..1e79288 100644
+--- a/src/input/cursor.h
++++ b/src/input/cursor.h
+@@ -371,6 +371,12 @@ namespace umbriel {
+     void updateDropTarget();
+     void updateDropZonePreview();
+     void clearDropZonePreview();
++    // Gurim: tells the session when to offer its snap layouts.
++    void snapDrag(bool dropped);
++    void snapHover(const View* view);
++    void snapClear();
++    void snapPressed();
++    static int onSnapTimer(void* data);
+     static int onDropZoneDwellTimer(void* data);
+     // Present the size the drop will land on, so the drag is already the right
+     // shape when it gets there.
+@@ -564,6 +570,13 @@ namespace umbriel {
+     wl_event_source* m_hideTimer = nullptr;
+     wl_event_source* m_hotCornerTimer = nullptr;
+     wl_event_source* m_dropZoneDwellTimer = nullptr;
++    wl_event_source* m_snapTimer = nullptr;
++    std::string m_snapWindow; // window whose buttons the pointer is on
++    std::string m_snapOutput;
++    int m_snapX = 0;
++    int m_snapY = 0;
++    bool m_snapShown = false;   // the last event sent was not "none"
++    bool m_snapSilent = false;  // a click on the buttons silences them until the pointer leaves
+     wl_event_source* m_dataDragEdgeScrollTimer = nullptr;
+     // Both sinks share one delay/advance timeline (input.drag_edge_scroll's mechanic): a sink appearing or an
+     // active sink flipping direction re-arms the configured delay for the set, and each tick advances whichever
 diff --git a/src/input/cursor_button.cpp b/src/input/cursor_button.cpp
-index 93ac63c..9a401d7 100644
+index 93ac63c..a1d7f91 100644
 --- a/src/input/cursor_button.cpp
 +++ b/src/input/cursor_button.cpp
-@@ -503,6 +503,9 @@ namespace umbriel {
+@@ -47,6 +47,7 @@ namespace umbriel {
+       m_server->notePointerHover(nullptr);
+       m_server->notifyInputActivity();
+       cancelHotCorner();
++      snapPressed();
+       m_server->cancelModifierTap();
+       // Any press cancels the quit confirmation (not consumed); a press on the config banner hides it and is consumed.
+       if (m_server->overlays().dismissForPress(m_cursor->x, m_cursor->y)) {
+@@ -503,6 +504,9 @@ namespace umbriel {
  
      m_server->seat()->notifyPointerModifiers();
      const uint32_t serial = wlr_seat_pointer_notify_button(seat, timeMsec, button, WL_POINTER_BUTTON_STATE_PRESSED);
@@ -1724,6 +1814,141 @@ index 93ac63c..9a401d7 100644
      if (serial != 0 && seat->pointer_state.button_count == 1) {
        m_clientPointerPress = ClientPointerPress{.button = button, .serial = serial, .x = m_cursor->x, .y = m_cursor->y};
      }
+diff --git a/src/input/cursor_grab.cpp b/src/input/cursor_grab.cpp
+index 1e3be5f..7a0d3f5 100644
+--- a/src/input/cursor_grab.cpp
++++ b/src/input/cursor_grab.cpp
+@@ -12,6 +12,7 @@
+ #include "scene/hint_rect.h"
+ #include "scene/node.h"
+ #include "scene/ssd_frame.h"
++#include "server/ipc.h"
+ #include "server/server.h"
+ #include "view/size_hints.h"
+ #include "view/view.h"
+@@ -647,6 +648,114 @@ namespace umbriel {
+     showMoveHint(output, *content);
+   }
+ 
++  void Cursor::snapClear() {
++    if (m_snapTimer != nullptr) {
++      wl_event_source_timer_update(m_snapTimer, 0);
++    }
++    m_snapWindow.clear();
++    m_snapSilent = false;
++    if (m_snapShown) {
++      m_snapShown = false;
++      m_server->ipc()->notifySnap("none", {}, {}, 0, 0);
++    }
++  }
++
++  void Cursor::snapPressed() {
++    if (m_snapWindow.empty()) {
++      return;
++    }
++    const std::string window = m_snapWindow;
++    snapClear();
++    m_snapWindow = window;
++    m_snapSilent = true;
++  }
++
++  void Cursor::snapDrag(bool dropped) {
++    // The session only draws near the top, so the rest of the drag is one unchanging event.
++    constexpr int kSnapBarReach = 220;
++    const auto* grab = std::get_if<MoveGrab>(&m_grab);
++    Output* output =
++        m_server->outputFromWlr(wlr_output_layout_output_at(m_server->outputLayout(), m_cursor->x, m_cursor->y));
++    const Workspace* workspace = nullptr;
++    if (grab != nullptr
++        && !grab->pending
++        && grab->view != nullptr
++        && grab->view->extForeignIdentifier() != nullptr
++        && grab->target == DragTarget::Floating
++        && !m_toplevelDrag
++        && output != nullptr
++        && output->workspaceGroup() != nullptr) {
++      workspace = dropWorkspace(*m_server, *grab->view, output);
++    }
++    if (workspace == nullptr || !grab->view->canSetRegion(workspace)) {
++      snapClear();
++      return;
++    }
++    const wlr_box area = output->layoutBox();
++    const int x = static_cast<int>(m_cursor->x) - area.x;
++    const int y = static_cast<int>(m_cursor->y) - area.y;
++    const bool near = y < kSnapBarReach;
++    m_server->ipc()->notifySnap(
++        dropped ? "drop" : "drag", grab->view->extForeignIdentifier(), output->wlr()->name, near ? x : -1, near ? y : -1
++    );
++    // A drop is the last word: the "none" that resetMode would send must not follow it.
++    m_snapShown = !dropped;
++  }
++
++  void Cursor::snapHover(const View* view) {
++    constexpr int kSnapButtonsWidth = 116;
++    constexpr int kSnapButtonsHeight = 46; // windows that draw their own bar
++    constexpr int kSnapRestMs = 700;
++    bool inside = false;
++    int edge = 0;
++    int bottom = 0;
++    if (view != nullptr
++        && view->mapped()
++        && view->extForeignIdentifier() != nullptr
++        && !view->currentFullscreen()
++        && view->canSetRegion()) {
++      const int bar = view->titleBarHeight();
++      const int left = static_cast<int>(view->layoutX());
++      const int top = static_cast<int>(view->layoutY()) - bar;
++      const bool onLeft = config().appearance.titleBar.buttonPosition == TitleBarButtonSide::Left;
++      edge = onLeft ? left : left + view->floatingSize()[0];
++      bottom = top + (bar > 0 ? bar : kSnapButtonsHeight);
++      const double away = onLeft ? m_cursor->x - edge : edge - m_cursor->x;
++      inside = away >= 0 && away <= kSnapButtonsWidth && m_cursor->y >= top && m_cursor->y < bottom;
++    }
++    Output* output =
++        m_server->outputFromWlr(wlr_output_layout_output_at(m_server->outputLayout(), m_cursor->x, m_cursor->y));
++    if (!inside || output == nullptr) {
++      snapClear();
++      return;
++    }
++    if (m_snapWindow == view->extForeignIdentifier()) {
++      return;
++    }
++    snapClear();
++    m_snapWindow = view->extForeignIdentifier();
++    m_snapOutput = output->wlr()->name;
++    m_snapX = edge - output->layoutBox().x;
++    m_snapY = bottom - output->layoutBox().y;
++    if (m_snapTimer == nullptr) {
++      m_snapTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onSnapTimer, this);
++    }
++    if (m_snapTimer != nullptr) {
++      wl_event_source_timer_update(m_snapTimer, kSnapRestMs);
++    }
++  }
++
++  int Cursor::onSnapTimer(void* data) {
++    auto* self = static_cast<Cursor*>(data);
++    if (!self->m_snapWindow.empty() && !self->m_snapSilent && !self->m_server->sessionLocked()) {
++      self->m_snapShown = true;
++      self->m_server->ipc()->notifySnap(
++          "buttons", self->m_snapWindow, self->m_snapOutput, self->m_snapX, self->m_snapY
++      );
++    }
++    return 0;
++  }
++
+   void Cursor::finishMove() {
+     auto* grab = std::get_if<MoveGrab>(&m_grab);
+     if (grab == nullptr || grab->view == nullptr || !grab->view->mapped()) {
+@@ -728,6 +837,7 @@ namespace umbriel {
+ 
+   void Cursor::finishFloatMove(int x, int y) {
+     updateDropZonePreview();
++    snapDrag(true);
+     const auto* grab = std::get_if<MoveGrab>(&m_grab);
+     const auto region = grab != nullptr ? grab->region : std::nullopt;
+     Output* regionOutput = grab != nullptr ? grab->regionOutput : nullptr;
 diff --git a/src/input/keyboard.cpp b/src/input/keyboard.cpp
 index e7d6bf0..f93c6de 100644
 --- a/src/input/keyboard.cpp
@@ -2383,6 +2608,66 @@ index 73547f8..d85f668 100644
      struct Impl;
      std::unique_ptr<Impl> m_impl;
    };
+diff --git a/src/server/ipc.cpp b/src/server/ipc.cpp
+index 8520e81..777ce78 100644
+--- a/src/server/ipc.cpp
++++ b/src/server/ipc.cpp
+@@ -753,6 +753,9 @@ namespace umbriel {
+       if ((requested & Ipc::EventOutputs) != 0) {
+         appendPaced(Ipc::EventOutputs, outputsEvent(*m_server));
+       }
++      if ((requested & Ipc::EventSnap) != 0) {
++        append({{"event", "snap"}, {"data", {{"kind", "none"}}}});
++      }
+       return response;
+     }
+ #ifdef UMBRIEL_HARNESS
+@@ -882,6 +885,14 @@ namespace umbriel {
+ 
+   void Ipc::notifySubmapChanged() { broadcastEvent(EventSubmap, submapEvent(*m_server)); }
+ 
++  void Ipc::notifySnap(const char* kind, const std::string& window, const std::string& output, int x, int y) {
++    nlohmann::json data{{"kind", kind}};
++    if (!window.empty()) {
++      data.update({{"window", window}, {"output", output}, {"x", x}, {"y", y}});
++    }
++    broadcastEvent(EventSnap, nlohmann::json{{"event", "snap"}, {"data", std::move(data)}});
++  }
++
+   void Ipc::notifyScreenCastChanged() { broadcastEvent(EventScreenCast, screenCastEvent(*m_server)); }
+ 
+ } // namespace umbriel
+diff --git a/src/server/ipc.h b/src/server/ipc.h
+index 651e07b..dd1c5ea 100644
+--- a/src/server/ipc.h
++++ b/src/server/ipc.h
+@@ -33,13 +33,16 @@ namespace umbriel {
+       EventScreenCast = 1 << 6,
+       EventLayers = 1 << 7,
+       EventOutputs = 1 << 8,
++      // Gurim: a window dragged near the top of an output, its drop, and the pointer resting on the window buttons.
++      EventSnap = 1 << 9,
+     };
+     // Number of bits above; sizes the last-broadcast cache.
+-    static constexpr size_t kEventCount = 9;
++    static constexpr size_t kEventCount = 10;
+     // Subscribable names in bit order: the subscribe handler matches against this table and `umbriel subscribe`
+     // lists it, so a new family cannot be accepted by one and unknown to the other.
+     static constexpr std::array<std::string_view, kEventCount> kEventNames = {
+-        "theme", "overview", "keyboard_layout", "windows", "workspaces", "submap", "screencast", "layers", "outputs"
++        "theme", "overview", "keyboard_layout", "windows", "workspaces", "submap", "screencast", "layers", "outputs",
++        "snap"
+     };
+ 
+     Ipc(Server& server, const std::string& waylandSocketName);
+@@ -53,6 +56,7 @@ namespace umbriel {
+     void notifyKeyboardLayoutChanged();
+     void notifySubmapChanged();
+     void notifyScreenCastChanged();
++    void notifySnap(const char* kind, const std::string& window, const std::string& output, int x, int y);
+     // Paced: these families can change on every pointer motion or layer commit, and each event is a full snapshot.
+     void notifyWindowsChanged() { m_windowsPacer.schedule(); }
+     void notifyWorkspacesChanged() { m_workspacesPacer.schedule(); }
 diff --git a/src/server/ipc_commands.cpp b/src/server/ipc_commands.cpp
 index a635cf7..dc8d7d1 100644
 --- a/src/server/ipc_commands.cpp

@@ -89,10 +89,13 @@ papel | Aparência | preferences-desktop-wallpaper | Papel de parede | Imagem da
 - login | system-users | Imagem da tela de login | Pede a sua senha | fundo login entrada sddm
 janelas | Aparência | focus-windows | Janelas | Como as janelas abrem, encaixam e se movem. | kwinoptions kwinrules kwindecoration kwineffects kwintabbox kwinscreenedges kwin_effects
 - organizar | view-grid | Modo Tile | Põe as janelas lado a lado | tradicional mosaico lado organizar
-- posicoes | window-new | Posições e grupos | Salve a posição de um app ou abra vários juntos | grupos salvar organizar posição
+- posicoes | window-new | Posições e grupos | Monte um grupo e abra tudo no lugar | grupos salvar organizar posição layout arrastar juntos
+- centro | format-justify-center | Abrir no centro da tela | | centralizar meio janela nova posição automática
 - lado | view-dual | Lado dos botões | | fechar minimizar maximizar esquerda direita
 - foco | input-mouse | Ativar a janela | | passar mouse clicar foco
 - encaixe | view-dual | Encaixar ao arrastar para a borda | | metade snap zonas
+- barra | view-grid | Layouts ao arrastar | Solte a janela num lugar da barra do topo | snap barra encaixar grade
+- botoes | window-new | Layouts nos botões da janela | Pare o mouse em fechar ou maximizar | snap encaixar minimizar grade
 - opaca | view-conceal | Transparência ao arrastar | | opacidade
 tile | Aparência | view-grid | Modo Tile | As janelas se arrumam sozinhas, lado a lado. | kwin_tiling
 - t_ligar | view-grid | Usar o modo Tile | | ligar desligar tradicional mosaico lado a lado
