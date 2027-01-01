@@ -221,7 +221,10 @@ class Layouts:
         l, h = colunas * (LARG + VAO) - VAO + 2 * BORDA, linhas * (ALT + VAO) - VAO + 2 * BORDA
         u, d = self.util, self.tudo
         direita = u["x"] - self.canto[0] + u["width"]
-        x = d["x"] - l + 6 if d["x"] - l >= 0 else d["x"]
+        # Botões à esquerda: o aviso traz a borda esquerda da janela, e a caixinha abre para o lado de dentro.
+        janela = next((j for j in pedido("windows") or [] if j["id"] == d["window"]), None)
+        esquerda = janela and abs(janela["x"] - self.canto[0] - d["x"]) < 2
+        x = d["x"] - 6 if esquerda else d["x"] - l + 6
         x = max(u["x"] - self.canto[0] + 6, min(direita - l - 6, x))
         y = min(d["y"] + 2, u["y"] - self.canto[1] + u["height"] - h - 6)
         self.onde, self.dentro, self.alvo = (x, y, l, h), False, d["window"]
