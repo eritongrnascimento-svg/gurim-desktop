@@ -1,5 +1,5 @@
 Package: gurim-desktop
-Version: 0.1.0~beta2.11
+Version: 0.1.0~beta2.12
 Section: x11
 Priority: optional
 Architecture: amd64

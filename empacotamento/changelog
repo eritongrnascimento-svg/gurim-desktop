@@ -1,3 +1,9 @@
+gurim-desktop (0.1.0~beta2.12) resolute; urgency=medium
+
+  * O desfoque agora faz parte da janela: tem a forma e a transparência dela e some junto, em vez de ficar como um quadro solto na tela.
+
+ -- Gurim OS <contato@gurimos.cloud>  Fri, 01 Jan 2027 18:40:44 -0300
+
 gurim-desktop (0.1.0~beta2.11) resolute; urgency=medium
 
   * VirtualBox em tela cheia: a barra dele continua aparecendo depois de clicar na máquina virtual.
