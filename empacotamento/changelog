@@ -1,3 +1,12 @@
+gurim-desktop (0.1.0~beta2.9) resolute; urgency=medium
+
+  * Entrada suave: o passarinho voa até a área de trabalho ficar pronta, com um som curto. Os dois desligam em Animações.
+  * O tema não sai mais quebrado com um gurim-comum antigo ou com "Usar tema do sistema" ligado. O instalador atualiza o gurim-comum e a Ilha.
+  * Acessibilidade: o painel já reconhece o Gurim Leitor de Tela e o Gurim Teclado Virtual, quando instalados.
+  * Gurim Safe e Gurim Action na pergunta de apps da primeira entrada.
+
+ -- Gurim OS <contato@gurimos.cloud>  Fri, 01 Jan 2027 02:00:00 +0000
+
 gurim-desktop (0.1.0~beta2.8) resolute; urgency=medium
 
   * Quem usa o zsh, ou um perfil próprio, volta a ver os apps Flatpak no menu e na dock.

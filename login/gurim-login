@@ -10,11 +10,14 @@ case "${1:-}" in
     mkdir -p /etc/sddm.conf.d /var/lib/gurim-login; echo 0 > /var/lib/gurim-login/prova; rm -f /var/lib/gurim-login/voltou; sync /var/lib/gurim-login/prova
     printf '# Criado pelo gurim-login. Para desfazer: sudo gurim-login voltar\n[Theme]\nCurrent=gurim-login\n' > "$C.novo"; chmod 644 "$C.novo"; mv "$C.novo" "$C"
     [ -z "${SUDO_USER:-}" ] || runuser -u "$SUDO_USER" -- env -u XDG_CONFIG_HOME HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)" /usr/lib/gurim-login/gurim-login-tema || true
+    /usr/lib/gurim-login/gurim-carregamento atualizar || true
     echo "Pronto. Reinicie o PC para ver a tela nova."; echo "Se ninguém conseguir entrar por ela, reinicie de novo: a de antes volta sozinha." ;;
-  voltar) raiz voltar; rm -f "$C" /var/lib/gurim-login/prova; echo "Pronto. A tela de antes volta na próxima vez que você sair ou ligar o PC." ;;
+  voltar) raiz voltar; rm -f "$C" /var/lib/gurim-login/prova; /usr/lib/gurim-login/gurim-carregamento remover || true; echo "Pronto. A tela de antes volta na próxima vez que você sair ou ligar o PC." ;;
   estado)
     if [ ! -e "$C" ]; then echo "A tela de login do Gurim está desligada."; [ ! -e /var/lib/gurim-login/voltou ] || echo "Voltou sozinha à de antes em $(cat /var/lib/gurim-login/voltou), porque ninguém entrou por ela."
-    elif [ -e /var/lib/gurim-login/prova ]; then echo "Ligada, em prova até a primeira entrada."; else echo "Ligada e aprovada."; fi ;;
+    elif [ -e /var/lib/gurim-login/prova ]; then echo "Ligada, em prova até a primeira entrada."; else echo "Ligada e aprovada."; fi
+    /usr/lib/gurim-login/gurim-carregamento estado ;;
+  carregamento) exec /usr/lib/gurim-login/gurim-carregamento "${2:-}" ;;
   testar)
     /usr/lib/gurim-login/gurim-login-tema || true
     # Cópia temporária com o botão de sair. Fecha sozinha em 2 minutos, para ninguém ficar preso.
@@ -33,5 +36,5 @@ case "${1:-}" in
     mkdir -p "$P"; trap 'rm -f "$P/fundo.novo"' EXIT
     setpriv --reuid "$quem" --regid "$(id -g "$quem")" --init-groups /usr/lib/gurim-login/gurim-login-imagem "$arquivo" > "$P/fundo.novo"
     chmod 644 "$P/fundo.novo"; mv "$P/fundo.novo" "$P/fundo.jpg"; echo "Pronto. O fundo novo aparece na próxima vez que você sair ou ligar o PC." ;;
-  *) echo "gurim-login testar   mostra a tela numa janela, sem trocar nada"; echo "gurim-login ativar   passa a usar a tela do Gurim (com sudo)"; echo "gurim-login voltar   volta à tela de antes (com sudo)"; echo "gurim-login estado   diz qual tela está em uso"; echo "gurim-login fundo IMAGEM   troca o fundo (com sudo); fundo padrao volta ao do Gurim"; [ "${1:-}" = "" ] || exit 1 ;;
+  *) echo "gurim-login testar   mostra a tela numa janela, sem trocar nada"; echo "gurim-login ativar   passa a usar a tela do Gurim (com sudo)"; echo "gurim-login voltar   volta à tela de antes (com sudo)"; echo "gurim-login estado   diz qual tela está em uso"; echo "gurim-login carregamento ligar   usa a animação do Gurim ao ligar o PC (com sudo); carregamento desligar volta à de antes"; echo "gurim-login fundo IMAGEM   troca o fundo (com sudo); fundo padrao volta ao do Gurim"; [ "${1:-}" = "" ] || exit 1 ;;
 esac

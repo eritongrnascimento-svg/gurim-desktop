@@ -116,6 +116,8 @@ animacoes | Aparência | media-playback-start | Animações | Como as janelas ab
 - an_ritmo | power-profile-performance | Ritmo | | suave rápido elástico curva
 - veloc | appointment-soon | Duração | | rápido lento velocidade
 - gelatina | weather-windy | Janela gelatina | Balança ao arrastar | instável efeito wobbly
+- ent_anima | media-playback-start | Entrada suave | O passarinho voa até tudo ficar pronto | login iniciar cortina gurim
+- ent_som | audio-volume-high | Som ao entrar | Três notas curtas | login iniciar barulho música
 areas | Aparência | view-app-grid | Áreas de trabalho | Áreas, visão geral e os ícones que aparecem. | kwin_virtualdesktops
 - quantas | view-app-grid | Quantas áreas | Em cada tela | desktops virtuais número
 - volta | media-playlist-repeat | Da última voltar à primeira | | circular
@@ -180,6 +182,7 @@ acesso | Sistema | preferences-desktop-accessibility | Acessibilidade | Ajustes 
 - a_mov | media-playback-pause | Reduzir movimento | Desliga as animações | efeitos
 - a_mono | audio-volume-high | Som em mono | | ouvir ouvido
 - a_leitor | audio-speakers | Leitor de tela | Lê o que está na tela | orca cego voz
+- a_teclado | input-keyboard | Teclado na tela | Por toque ou mouse | virtual digitar onboard acessibilidade
 sobre | Sistema | computer | Sobre e drivers | O computador, a placa de vídeo e as atualizações. | about-distro energyinfo
 - pc | computer | Este computador | | processador memória disco versão
 - agora | utilities-system-monitor | Agora | | uso cpu ram

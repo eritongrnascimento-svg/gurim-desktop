@@ -30,6 +30,26 @@ Rectangle {
     property string aviso: ""
     color: "#0A1430"
 
+    // A abertura continua o voo do carregamento; a saída escurece até a área de trabalho surgir. Quem digita já entra: a senha vale desde o começo.
+    readonly property bool anima: config.animacao !== "nao" && GraphicsInfo.api !== GraphicsInfo.Software
+    property real noite: anima ? 1 : 0     // 1: tudo escuro, como no fim do carregamento
+    property real chegada: anima ? 0 : 1   // o cartão e os botões
+    property real saida: 0
+    property bool certo: false
+    function pronta() { abertura.stop(); noite = 0; chegada = 1 }
+    Component.onCompleted: if (anima) abertura.start()
+    ParallelAnimation {
+        id: abertura
+        NumberAnimation { target: tela; property: "noite"; from: 1; to: 0; duration: 950; easing.type: Easing.InOutQuad }
+        SequentialAnimation { PauseAnimation { duration: 480 } NumberAnimation { target: tela; property: "chegada"; from: 0; to: 1; duration: 750; easing.type: Easing.OutCubic } }
+    }
+    SequentialAnimation { id: partida
+        // O SDDM fecha esta tela cerca de 170 ms depois da senha certa: mais longo que isso seria cortado.
+        NumberAnimation { target: tela; property: "saida"; to: 1; duration: 150; easing.type: Easing.OutQuad } }
+    // Se a animação não andar, por qualquer motivo, a tela aparece assim mesmo. E se a sessão não abrir, o cartão volta.
+    Timer { interval: 2500; running: true; onTriggered: tela.pronta() }
+    Timer { id: volta; interval: 6000; onTriggered: { partida.stop(); tela.saida = 0; tela.certo = false; tela.entrando = false; senha.text = ""; senha.forceActiveFocus() } }
+
     function entrar() {
         if (entrando) return
         var quem = conta !== "" ? conta : campoConta.text
@@ -40,7 +60,7 @@ Rectangle {
     Connections {
         target: sddm
         function onLoginFailed() { demora.stop(); tela.entrando = false; tela.aviso = "Senha ou PIN incorreto. Tente de novo."; senha.text = ""; senha.forceActiveFocus(); treme.restart() }
-        function onLoginSucceeded() { demora.stop(); tela.aviso = "" }
+        function onLoginSucceeded() { demora.stop(); tela.aviso = ""; tela.certo = true; tela.pronta(); if (tela.anima) partida.restart(); volta.restart() }
     }
     // Se ninguém responder, a tela não pode ficar presa em "Entrando".
     Timer { id: demora; interval: 20000; onTriggered: { tela.entrando = false; tela.aviso = "A entrada demorou demais. Tente de novo." } }
@@ -79,7 +99,10 @@ Rectangle {
         property int qual: 0
         source: opcoes[qual]; sourceSize.width: tela.width
         onStatusChanged: if (status === Image.Error && qual < 2) Qt.callLater(function() { fundo.qual++ })
+        scale: 1 + 0.06 * tela.noite + 0.04 * tela.saida
     }
+    // Ao apertar Enter a luz baixa em volta do cartão, e volta se a senha estiver errada.
+    Rectangle { anchors.fill: parent; color: "#060C1C"; opacity: tela.entrando && tela.anima ? 0.82 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } } }
 
     Item {
         anchors.fill: parent; visible: tela.principal
@@ -127,9 +150,10 @@ Rectangle {
 
         Vidro {
             id: cartao
+            opacity: tela.chegada * (1 - tela.saida)
             width: Math.max(472 * tela.u, pe.width + 60 * tela.u); height: 424 * tela.u; x: (parent.width - width) / 2; y: (parent.height - height) / 2
             property real desvio: 0
-            transform: Translate { x: cartao.desvio }
+            transform: Translate { x: cartao.desvio; y: (46 * (1 - tela.chegada) - 26 * tela.saida) * tela.u }
             SequentialAnimation { id: treme
                 NumberAnimation { target: cartao; property: "desvio"; to: -12; duration: 60 } NumberAnimation { target: cartao; property: "desvio"; to: 12; duration: 90 }
                 NumberAnimation { target: cartao; property: "desvio"; to: -6; duration: 80 } NumberAnimation { target: cartao; property: "desvio"; to: 0; duration: 70 } }
@@ -141,6 +165,12 @@ Rectangle {
                 Image { id: foto; anchors.fill: parent; source: tela.fotoConta; visible: false; fillMode: Image.PreserveAspectCrop; sourceSize: Qt.size(width * 2, width * 2); layer.enabled: true }
                 Rectangle { id: redondo; anchors.fill: parent; radius: width / 2; visible: false; layer.enabled: true }
                 MultiEffect { anchors.fill: parent; source: foto; maskEnabled: true; maskSource: redondo; maskThresholdMin: 0.5; maskSpreadAtMin: 1; visible: foto.status === Image.Ready }
+                Image {  // gira enquanto confere a senha e fecha o círculo quando ela está certa
+                    anchors.centerIn: parent; width: 124 * tela.u; height: width; sourceSize: Qt.size(width * 2, width * 2)
+                    source: tela.certo ? "animacao/anel-cheio.svg" : "animacao/anel.svg"
+                    opacity: tela.entrando && tela.anima ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 160 } }
+                    RotationAnimation on rotation { running: tela.entrando && tela.anima; from: 0; to: 360; duration: 860; loops: Animation.Infinite }
+                }
             }
             Texto {
                 id: nome
@@ -163,7 +193,7 @@ Rectangle {
                     color: tela.cTexto; selectionColor: tela.cBotao; selectedTextColor: "#FFFFFF"; font.family: "Inter"; font.pixelSize: 16 * tela.u; font.letterSpacing: olho.aberto ? 0 : 3; clip: true; focus: true; activeFocusOnTab: true
                     echoMode: olho.aberto ? TextInput.Normal : TextInput.Password; passwordCharacter: "•"; readOnly: tela.entrando; inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                     Accessible.name: "Senha ou PIN de " + tela.nomeConta
-                    onAccepted: tela.entrar(); onTextEdited: tela.aviso = ""
+                    onAccepted: tela.entrar(); onTextEdited: { tela.aviso = ""; if (tela.chegada < 1) tela.pronta() }
                     Component.onCompleted: forceActiveFocus()
                 }
                 Texto { anchors.verticalCenter: parent.verticalCenter; x: 12 * tela.u; text: "Senha ou PIN"; color: tela.cSuave; visible: senha.text === "" }
@@ -173,7 +203,7 @@ Rectangle {
             Row {
                 anchors.top: campo.bottom; anchors.topMargin: 18 * tela.u; anchors.horizontalCenter: parent.horizontalCenter; spacing: 8 * tela.u; height: 22 * tela.u
                 Icone { visible: linhaAviso.text !== "" && !tela.entrando; nome: "triangle-alert"; width: 18 * tela.u; anchors.verticalCenter: parent.verticalCenter }
-                Texto { id: linhaAviso; anchors.verticalCenter: parent.verticalCenter; color: tela.cSuave; font.pixelSize: 14 * tela.u; text: tela.entrando ? "Entrando" : tela.aviso !== "" ? tela.aviso : keyboard.capsLock ? "Caps Lock está ligado" : "" }
+                Texto { id: linhaAviso; anchors.verticalCenter: parent.verticalCenter; color: tela.cSuave; font.pixelSize: 14 * tela.u; text: tela.certo ? (h => h < 5 || h > 17 ? "Boa noite!" : h < 12 ? "Bom dia!" : "Boa tarde!")(new Date().getHours()) : tela.entrando ? "Entrando" : tela.aviso !== "" ? tela.aviso : keyboard.capsLock ? "Caps Lock está ligado" : "" }
             }
             Row {
                 id: pe
@@ -265,6 +295,8 @@ Rectangle {
 
         Vidro {
             visible: energia.width > 0
+            opacity: tela.chegada * (1 - tela.saida)
+            transform: Translate { y: (40 * (1 - tela.chegada) + 30 * tela.saida) * tela.u }
             width: energia.width + 24 * tela.u; height: 60 * tela.u; x: parent.width - width - 36 * tela.u; y: parent.height - height - 26 * tela.u
             Row {
                 id: energia
@@ -273,6 +305,22 @@ Rectangle {
                 BotaoIcone { visible: sddm.canReboot; nome: "rotate-cw"; dica: "Reiniciar"; onClicado: sddm.reboot() }
                 BotaoIcone { visible: sddm.canPowerOff; nome: "power"; dica: "Desligar"; onClicado: sddm.powerOff() }
             }
+        }
+    }
+
+    // O escuro do carregamento por cima de tudo. Não segura o mouse nem o teclado.
+    Rectangle { anchors.fill: parent; z: 20; color: "#060C1C"; opacity: Math.max(tela.noite, tela.saida); visible: opacity > 0 }
+    Item {
+        z: 21; anchors.fill: parent; visible: tela.principal && tela.noite > 0
+        Image { source: "animacao/halo.png"; width: 480 * tela.u; height: width; x: (parent.width - width) / 2; y: (parent.height - height) / 2 - 85 * tela.u; opacity: Math.max(0, tela.noite * 2 - 1) }
+        Item {  // as 16 poses estão lado a lado numa imagem só
+            readonly property real ida: 1 - tela.noite
+            property int pose: 0
+            NumberAnimation on pose { from: 0; to: 16; duration: 290; loops: Animation.Infinite; running: tela.noite > 0 }
+            width: 259 * tela.u; height: width; clip: true
+            x: (parent.width - width) / 2 + 420 * tela.u * ida; y: (parent.height - height) / 2 + (-85 + 82 * ida - 110 * Math.sin(ida * Math.PI)) * tela.u
+            scale: 1 + .85 * ida; opacity: Math.min(1, tela.noite * 3)
+            Image { source: "animacao/ave.png"; height: parent.height; width: height * 16; x: -(parent.pose % 16) * parent.width; smooth: true }
         }
     }
 }

@@ -8,8 +8,12 @@ if [ "$1" = configure ] && [ -L /etc/systemd/system/graphical.target.wants/gurim
 fi
 # Uma versão nova da tela em uso também passa pela prova.
 if [ "$1" = configure ] && [ -n "$2" ] && [ -e /etc/sddm.conf.d/zz-gurim-login.conf ]; then mkdir -p /var/lib/gurim-login; echo 0 > /var/lib/gurim-login/prova; fi
-if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
-  systemctl daemon-reload
-  systemctl enable --now gurim-login.socket
-  systemctl enable gurim-login-prova.service gurim-login-confirma.service
+# O Qt guarda a tela compilada e só olha a data do arquivo: sem isto, a versão antiga podia continuar aparecendo.
+if [ "$1" = configure ]; then rm -rf /var/lib/sddm/.cache/sddm-greeter-qt6/qmlcache || true; fi
+# A animação ao ligar acompanha a tela: só para quem já usa a do Gurim, e nunca derruba a instalação.
+if [ "$1" = configure ] && [ -e /etc/sddm.conf.d/zz-gurim-login.conf ]; then /usr/lib/gurim-login/gurim-carregamento atualizar || true; fi
+# Ligar vale também dentro da imagem da ISO, onde o systemd não está rodando: sem isto a tela nova ficava sem a volta automática.
+if [ "$1" = configure ]; then
+  systemctl enable gurim-login.socket gurim-login-prova.service gurim-login-confirma.service
+  if [ -d /run/systemd/system ]; then systemctl daemon-reload; systemctl start gurim-login.socket; fi
 fi

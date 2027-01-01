@@ -44,7 +44,22 @@ button.text-button:hover, button.text-button:focus { background-color: @m_card2;
 button.text-button:disabled { color: @m_fraco; }
 button.text-button.suggested-action { background-color: @m_destaque; border-color: @m_destaque; color: @m_sobre_destaque; }
 """
+# Tema GTK vazio ou estragado na pasta da pessoa: sem estas medidas o campo de busca ficava espremido e a barra de tamanho sumia.
+MEDIDAS = """
+entry { min-height: 32px; padding: 0 8px; border: 1px solid @m_linha2; border-radius: 4px; }
+scale { min-height: 18px; min-width: 18px; padding: 6px; }
+scale trough { min-height: 4px; min-width: 4px; background-color: @m_linha2; border-radius: 2px; }
+scale highlight { min-height: 4px; min-width: 4px; background-color: @m_destaque; border-radius: 2px; }
+scale slider { min-height: 16px; min-width: 16px; margin: -6px; background-color: @m_texto; border-radius: 8px; }
+"""
 _feito = {"cores": None}
+
+
+def _tema_vazio():
+    """O tema GTK dá altura mínima a todo campo de texto. Sem ela, não há tema de verdade."""
+    e = Gtk.Entry()
+    c = e.get_style_context()
+    return not c.get_property("min-height", Gtk.StateFlags.NORMAL) and not c.get_padding(Gtk.StateFlags.NORMAL).top
 
 
 def _cores(*_):
@@ -58,7 +73,14 @@ def ligar(css=""):
     """Uma vez por processo: cores, menus e o CSS da peça."""
     tela = Gdk.Screen.get_default()
     if _feito["cores"] is None:
+        if AP is not None:  # "Usar tema do sistema" é do Plasma: aqui as cores dele ficam paradas no último uso e misturavam claro com escuro
+            AP._plasma_vale = lambda: False
+        vazio = _tema_vazio()
         M.aplicar(None)
+        if vazio:
+            m = Gtk.CssProvider()
+            m.load_from_data(MEDIDAS.encode())
+            Gtk.StyleContext.add_provider_for_screen(tela, m, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION - 1)
         _feito["cores"] = Gtk.CssProvider()
         base = Gtk.CssProvider()
         base.load_from_data(BASE.encode())

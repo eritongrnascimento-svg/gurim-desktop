@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Gurim OS, o voo
+Description=O passarinho do Gurim voa enquanto o sistema liga
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/gurim-voo
+ScriptFile=/usr/share/plymouth/themes/gurim-voo/gurim-voo.script

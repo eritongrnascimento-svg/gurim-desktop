@@ -1,0 +1,71 @@
+# Carregamento do Gurim OS: o passarinho chega voando e fica no meio. A tela de login continua o voo deste mesmo ponto.
+Window.SetBackgroundTopColor(0.0235, 0.0471, 0.1098);
+Window.SetBackgroundBottomColor(0.0235, 0.0471, 0.1098);
+L = Window.GetWidth(); A = Window.GetHeight();
+u = Math.Min(L / 1920, A / 1080); if (u < 0.6) u = 0.6;
+cx = Window.GetX() + L / 2; cy = Window.GetY() + A / 2;
+modo = Plymouth.GetMode();
+ligando = (modo == "boot" || modo == "unknown");
+
+fun lim(v) { if (v < 0) return 0; if (v > 1) return 1; return v; }
+fun ent(t, a, b) { return lim((t - a) / (b - a)); }
+fun chega(v) { return 1 - (1 - v) * (1 - v) * (1 - v); }
+fun peca(arquivo, l, a, z) {
+  local.p; p.i = Image(arquivo).Scale(Math.Int(l * u), Math.Int(a * u)); p.s = Sprite(p.i); p.l = l * u; p.a = a * u; p.z = z;
+  p.s.SetZ(z); p.s.SetOpacity(0); return p;
+}
+fun meio(p, x, y) { p.s.SetPosition(Math.Int(x - p.l / 2), Math.Int(y - p.a / 2), p.z); }  # sem o z, a peça passa para a frente de tudo
+
+# Estrelas soltas e pequenas: uma imagem do tamanho da tela pesaria na partida do PC.
+for (g = 0; g < 48; g++) {
+  d = Math.Max(2, Math.Int((2 + Math.Random() * 2) * u));
+  estrelas[g] = Sprite(Image("estrela.png").Scale(d, d)); estrelas[g].SetOpacity(0);
+  estrelas[g].SetPosition(Math.Int(Window.GetX() + Math.Random() * L), Math.Int(Window.GetY() + Math.Random() * A), 1);
+}
+halo = peca("halo.png", 480, 480, 2); meio(halo, cx, cy - 85 * u);
+nome = peca("nome.png", 300, 60, 4); meio(nome, cx, cy + 86 * u);
+trilho = peca("trilho.png", 280, 4, 4); trilho.s.SetPosition(Math.Int(cx - 140 * u), Math.Int(cy + 146 * u), 4);
+barra_imagem = Image("barra.png"); barra = Sprite(); barra.SetPosition(Math.Int(cx - 140 * u), Math.Int(cy + 146 * u), 5);
+lado = Math.Int(259 * u);
+for (k = 0; k < 16; k++) ave[k] = Image("ave-" + k + ".png").Scale(lado, lado);
+passaro = Sprite(); passaro.SetZ(6);
+
+vez = 0; alvo = 0; cheio = 0; pedindo = 0;
+fun desenha() {
+  global.vez = vez + 1; t = vez / 50;
+  for (g = vez % 8; g < 48; g += 8) estrelas[g].SetOpacity(ent(t, 0.1, 1.2) * (0.4 + 0.25 * Math.Sin(t * 2 + g * 2.5)));
+  # Ao ligar ele vem da esquerda. Ao desligar e nas atualizações já está no meio.
+  v = 1; if (ligando) v = chega(ent(t, 0.2, 1.7));
+  x = cx + (v - 1) * 1100 * u; y = cy + (80 - v * 165 - Math.Sin(v * 3.14159) * 90 + Math.Sin(t * 2.6) * 6) * u;
+  q = Math.Int(t * 55.2); q = q - Math.Int(q / 16) * 16;
+  passaro.SetImage(ave[q]); passaro.SetPosition(Math.Int(x - lado / 2), Math.Int(y - lado / 2), 6);
+  passaro.SetOpacity(ent(t, 0.05, 0.4));
+  a = ent(t, 1.1, 1.8); if (!ligando) a = ent(t, 0, 0.4);
+  halo.s.SetOpacity(a); nome.s.SetOpacity(a * (1 - pedindo));
+  mostra = a * (1 - pedindo); if (modo == "shutdown" || modo == "reboot") mostra = 0;
+  trilho.s.SetOpacity(mostra);
+  if (cheio < alvo) global.cheio = cheio + (alvo - cheio) * 0.06;
+  barra.SetImage(barra_imagem.Scale(Math.Max(1, Math.Int(280 * u * lim(cheio))), Math.Max(2, Math.Int(4 * u))));
+  barra.SetOpacity(mostra);
+}
+Plymouth.SetRefreshFunction(desenha);
+Plymouth.SetBootProgressFunction(fun(duracao, parte) { if (ligando && parte > alvo) global.alvo = parte; });
+Plymouth.SetSystemUpdateFunction(fun(parte) { global.alvo = parte / 100; });
+
+# Disco com senha: o campo entra no lugar do nome.
+campo = peca("campo.png", 375, 46, 7); meio(campo, cx, cy + 110 * u);
+texto = Sprite(); texto.SetZ(8); aviso = Sprite(); aviso.SetZ(8);
+fun escreve(onde, frase, y) { local.i = Image.Text(frase, 0.93, 0.93, 0.93, 1, "Inter 13"); onde.SetImage(i); onde.SetPosition(Math.Int(cx - i.GetWidth() / 2), Math.Int(y), 8); onde.SetOpacity(1); }
+ponto = Image("ponto.png").Scale(Math.Int(10 * u), Math.Int(10 * u));
+fun limpa() { for (k = 0; k < 20; k++) if (pontos[k]) pontos[k].SetOpacity(0); }
+fun pede(frase, quantos) {
+  global.pedindo = 1; campo.s.SetOpacity(1); escreve(texto, frase, cy + 52 * u); limpa();
+  if (quantos > 20) quantos = 20;
+  for (k = 0; k < quantos; k++) { pontos[k] = Sprite(ponto); pontos[k].SetPosition(Math.Int(cx + (-172 + k * 17) * u), Math.Int(cy + 105 * u), 9); pontos[k].SetOpacity(1); }
+}
+Plymouth.SetDisplayPasswordFunction(pede);
+resposta = Sprite(); resposta.SetZ(9);
+Plymouth.SetDisplayQuestionFunction(fun(frase, dito) { pede(frase, 0); escreve(resposta, dito, cy + 100 * u); });
+Plymouth.SetDisplayNormalFunction(fun() { global.pedindo = 0; campo.s.SetOpacity(0); texto.SetOpacity(0); resposta.SetOpacity(0); limpa(); });
+Plymouth.SetMessageFunction(fun(frase) { escreve(aviso, frase, cy + 190 * u); });
+Plymouth.SetHideMessageFunction(fun(frase) { aviso.SetOpacity(0); });

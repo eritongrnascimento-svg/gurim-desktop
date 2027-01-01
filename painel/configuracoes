@@ -127,7 +127,7 @@ class Guardado:
             self.d = {}
         if not isinstance(self.d, dict):
             self.d = {}
-        for p in ("compositor", "energia", "tile", "luz", "avisos", "visao", "mesa"):
+        for p in ("compositor", "energia", "tile", "luz", "avisos", "visao", "mesa", "entrada"):
             if not isinstance(self.d.get(p), dict):
                 self.d[p] = {}
 
@@ -1290,6 +1290,10 @@ class Painel(Gtk.ApplicationWindow):
         a, b, c = self.card(0, "Modo e acabamento", True), self.card(1, "Cor de destaque"), self.card(1, "Letras")
         def tema(modo):
             self.comando([os.path.join(L, "comandos", "plasma-apply-colorscheme"), modo], "Tema aplicado.")
+        def refazer_tema():
+            for k in ("cores", "decoracao"):  # "Usar tema do sistema", ligado num app no Plasma, mistura as cores dele com as do Gurim
+                self.apps_json(k, "gurim")
+            tema(modo_atual)
         def trocar_acabamento(v):
             try:
                 acabamento(v)
@@ -1304,7 +1308,7 @@ class Painel(Gtk.ApplicationWindow):
         self.aj(a, "vidro_mostra", segmento([(True, "Papel de parede"), (False, "Janelas")], self.c_ler("appearance.blur.optimized", True), self.c_por("appearance.blur.optimized")))
         for ident, nome, v in com_escolha_propria():
             self.linha(a, "", nome, "Escolha feita no próprio app: " + NOMES_DO_VIDRO.get(v, v), botao("Seguir o geral", lambda ident=ident: (seguir(ident), self.refazer())))
-        self.aj(a, "restaurar", botao("Refazer", lambda: tema(modo_atual)))
+        self.aj(a, "restaurar", botao("Refazer", refazer_tema))
         usa = self.apps_json("destaque") or "gurim"
         r = Gtk.Box(spacing=9, margin_top=8, margin_bottom=6)
         def cor(v):
@@ -1603,6 +1607,10 @@ class Painel(Gtk.ApplicationWindow):
             self.usadas.add(("compositor", f"animation.{ev}.duration_ms"))
         self.aj(b, "veloc", regua(int(self.c_ler("animation.windows_minimize.duration_ms", 340)), 100, 900, 20, tempo, lambda v: f"{v:.0f} ms"), sub="O ritmo Elástico tem duração própria")
         self.liga(b, "gelatina", "animation.windows_drag.physics", True)
+        e = self.card(1, "Ao entrar")
+        for ident, k in (("ent_anima", "animacao"), ("ent_som", "som")):
+            self.aj(e, ident, chave(self.g.d["entrada"].get(k, True) is not False, lambda v, k=k: self.g.por("entrada", k, v)))
+            self.usadas.add(("entrada", k))
 
     def p_areas(self):
         a, d, b, i = self.card(0, "Suas áreas", True), self.card(0, "Visão geral"), self.card(1, "Ícones na área de trabalho"), self.card(1, "Atalhos")
@@ -2124,11 +2132,24 @@ class Painel(Gtk.ApplicationWindow):
         def mono(_c, s, _e):
             self.aj(b, "a_mono", chave("true" in s, lambda v: self.comando(["wpctl", "settings", "--save", "node.features.audio.mono", "true" if v else "false"], refaz=False)))
         rodar(["wpctl", "settings", "node.features.audio.mono"], self.se_vivo(lambda c, s, e: mono(c, s, e) if c == 0 else self.aj(b, "a_mono", sub="Esta versão do som não aceita")))
-        if shutil.which("orca"):
+        if shutil.which("gurim-leitor-tela"):
+            try:
+                r = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                                                                    GLib.Variant("(s)", ("io.github.gurim.LeitorTela",)), None, Gio.DBusCallFlags.NONE, 2000, None)
+                on = r.unpack()[0]
+            except GLib.Error:
+                on = False
+            dois = Gtk.Box(spacing=10)
+            dois.add(botao("Ajustes", lambda: abrir("gurim-leitor-tela")))
+            dois.add(chave(on, lambda v: abrir("gurim-leitor-tela", "--ligar" if v else "--desligar")))
+            self.aj(b, "a_leitor", dois)
+        elif shutil.which("orca"):
             on = subprocess.run(["pgrep", "-xu", str(os.getuid()), "orca"], stdout=subprocess.DEVNULL, check=False).returncode == 0
             self.aj(b, "a_leitor", chave(on, lambda v: abrir("orca", "--replace") if v else rodar(["pkill", "-xu", str(os.getuid()), "orca"])))
         else:
-            self.aj(b, "a_leitor", sub="O leitor Orca não está instalado")
+            self.aj(b, "a_leitor", sub="Nenhum leitor de tela instalado")
+        if shutil.which("gurim-teclado-virtual"):
+            self.aj(self.card(1, "Digitar"), "a_teclado", botao("Abrir", lambda: abrir("gurim-teclado-virtual", "--mostrar")))
 
     def p_sobre(self):
         a, d = self.card(0, "Este computador"), self.card(0, "Agora")

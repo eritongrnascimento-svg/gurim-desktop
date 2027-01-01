@@ -1,6 +1,7 @@
 #!/bin/sh
 set -e
-if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
-  systemctl daemon-reload
-  systemctl enable --now gurim-pin.socket
+# Ligar vale também dentro da imagem da ISO, onde o systemd não está rodando.
+if [ "$1" = configure ]; then
+  systemctl enable gurim-pin.socket
+  if [ -d /run/systemd/system ]; then systemctl daemon-reload; systemctl start gurim-pin.socket; fi
 fi
