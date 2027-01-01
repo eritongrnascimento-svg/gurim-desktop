@@ -1,3 +1,9 @@
+gurim-login (0.1.0~beta2.10) resolute; urgency=medium
+
+  * Mesma versão do Gurim Desktop, sem mudanças na tela de entrada.
+
+ -- Gurim OS <contato@gurimos.cloud>  Fri, 01 Jan 2027 15:00:00 +0000
+
 gurim-login (0.1.0~beta2.9) resolute; urgency=medium
 
   * Animação ao ligar o PC, na abertura da tela e ao entrar.

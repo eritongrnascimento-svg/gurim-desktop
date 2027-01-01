@@ -4,14 +4,14 @@
 Só leitura: nada é gravado nos arquivos do usuário. O resultado fica em $XDG_RUNTIME_DIR e some ao sair.
 `--fundo` mostra o papel de parede em uso; `--imagem` só diz qual é.
 """
-import configparser, glob, json, os, re, subprocess, sys
+import configparser, glob, json, os, re, shutil, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import ponteiros  # noqa: E402
 import tile  # noqa: E402
 
 BASE = "/usr/share/gurim-desktop/umbriel.toml"
 UMBRIEL = "/usr/lib/gurim-desktop/bin/umbriel"
-FUNDO = "/usr/share/wallpapers/Gurim-MataAtlantica"
+FUNDOS = ("/usr/share/wallpapers/Gurim-LencoisMaranhenses", "/usr/share/wallpapers/Gurim-MataAtlantica")  # o segundo, para quem não tem o gurim-wallpapers
 VIDRO = r"org.kde.dolphin\ndolphin\norg.kde.konsole\nkonsole\norg.kde.kate\nkate\norg.kde.ark\nark\norg.kde.gwenview\ngwenview\norg.kde.okular\nokular"
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 GIRO = {"Rotated90": "90", "Rotated180": "180", "Rotated270": "270", "Flipped": "flipped",
@@ -254,7 +254,59 @@ def papel():
     for _, i in sorted(achados, key=lambda a: a[0]):
         if imagem(i):
             return imagem(i)
-    return imagem(FUNDO)
+    return next(filter(None, map(imagem, FUNDOS)), None)
+
+
+def carteira_ligada():
+    """A Carteira do KDE vem ligada se ninguém disser o contrário. O arquivo da pessoa ganha do arquivo do sistema."""
+    valor = "true"
+    for pasta in [*reversed((os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":")), CONF]:
+        grupo = ""
+        try:
+            with open(os.path.join(pasta, "kwalletrc"), encoding="utf-8", errors="replace") as f:
+                for linha in map(str.strip, f):
+                    if linha.startswith("["):
+                        grupo = linha
+                    elif grupo == "[Wallet]" and (m := re.fullmatch(r"Enabled(?:\[\$\w+\])?\s*=\s*(.*)", linha)):
+                        valor = m[1]
+        except OSError:
+            pass
+    return valor.strip().lower() not in ("false", "off", "no", "0")
+
+
+def safe_atende():
+    """O Gurim Safe responde pelo nome da Carteira do KDE, mesmo com ela desligada."""
+    dados = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    try:
+        with open(os.path.join(dados, "gurim-safe/situacao.json"), encoding="utf-8") as f:
+            return json.load(f)["ativo"] is True and os.path.exists("/usr/lib/gurim-safe/gurim-safed")
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def cofre(pasta):
+    """Onde os Flatpaks guardam a chave. Só troca a Carteira do KDE pelo Chaveiro do GNOME quando ela não responde: quem já a usa não pode perder os logins."""
+    alvo = os.path.join(pasta, "config")
+    shutil.rmtree(alvo, ignore_errors=True)
+    portais = "/usr/share/xdg-desktop-portal/portals"
+    if not os.path.exists(f"{portais}/gnome-keyring.portal") or safe_atende():
+        return
+    # Sem carteira criada e sem a peça que a abre na entrada, ela só mostraria o assistente do KDE. Com carteira criada, a chave pode estar lá: fica.
+    dados = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    criada = glob.glob(os.path.join(glob.escape(dados), "kwalletd/*.kwl"))
+    marca = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "gurim-desktop/cofre-gnome")
+    if os.path.exists(f"{portais}/kwallet.portal") and carteira_ligada() and not os.path.exists(marca) and (criada or glob.glob("/usr/lib/*/security/pam_kwallet5.so")):
+        return
+    # Quem começou no Chaveiro do GNOME fica nele, mesmo que a peça da carteira volte depois: trocar de novo perderia os logins.
+    if not criada:
+        os.makedirs(os.path.dirname(marca), mode=0o700, exist_ok=True)
+        open(marca, "w", encoding="utf-8").close()
+    os.makedirs(f"{alvo}/xdg-desktop-portal", mode=0o700)
+    for nome in ("gurim-portals.conf", "umbriel-portals.conf"):
+        with open(f"/usr/share/gurim-desktop/ajustes/xdg-desktop-portal/{nome}", encoding="utf-8") as f:
+            texto = f.read()
+        with open(f"{alvo}/xdg-desktop-portal/{nome}", "w", encoding="utf-8") as f:
+            f.write(texto.replace("portal.Secret=kwallet", "portal.Secret=gnome-keyring"))
 
 
 def main():
@@ -267,6 +319,10 @@ def main():
     pasta = os.path.join(os.environ["XDG_RUNTIME_DIR"], "gurim-desktop")
     os.makedirs(pasta, mode=0o700, exist_ok=True)
     alvo = os.path.join(pasta, "umbriel.toml")
+    try:
+        cofre(pasta)
+    except OSError as e:
+        print(f"gurim-desktop: cofre dos Flatpaks: {e!r}", file=sys.stderr)
 
     def aceita(linhas):
         with open(alvo, "w", encoding="utf-8") as g:

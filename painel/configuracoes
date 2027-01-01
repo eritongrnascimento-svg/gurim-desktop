@@ -2122,7 +2122,11 @@ class Painel(Gtk.ApplicationWindow):
         self.aj(b, "recentes", botao("Limpar", limpa), sub=f"{len(rec.get_items())} na lista")
         self.aj(b, "copiados", botao("Limpar", lambda: self.perguntar("Limpar os copiados?", "O histórico de copiados some e não volta.", "Limpar", [], lambda: dbus(
             False, "org.kde.klipper", "/klipper", "org.kde.klipper.klipper", "clearClipboardHistory", None, self.se_vivo(lambda _r, e: self.dizer("Não deu: " + e if e else "Histórico limpo."))))))
-        self.aj(c, "cofre", botao("Abrir", lambda: abrir("kwalletmanager6") or abrir("kwalletmanager5")))
+        cofre = next((x for x in ("gurim-safe", "kwalletmanager6", "kwalletmanager5", "seahorse") if shutil.which(x)), None)
+        if cofre:
+            self.aj(c, "cofre", botao("Abrir", lambda: abrir(cofre)))
+        else:
+            self.aj(c, "cofre", botao("Ver na loja", lambda: abrir("gurim-store") or abrir("gtk-launch", "gurim-store")), sub="O Gurim Safe mostra e guarda as suas senhas")
         self.aj(c, "seguranca", botao("Abrir", lambda: abrir("gurim-seguranca")))
 
     def p_acesso(self):
