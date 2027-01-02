@@ -3,7 +3,7 @@ set -e
 case "$1" in
   configure)
     if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
-    deb-systemd-helper enable gurim-desktop-manager.service >/dev/null || true
+    for u in gurim-desktop-manager.service gurim-desktop-manager-remover.service; do deb-systemd-helper enable "$u" >/dev/null || true; done
     ;;
   triggered)
     /usr/lib/gurim-desktop-manager/aplicar conferir || true

@@ -1,15 +1,15 @@
 Package: gurim-desktop
-Version: 0.1.0~beta2.12
+Version: 0.1.0~beta2.13
 Section: x11
 Priority: optional
 Architecture: amd64
-Depends: @SHLIBS@, gir1.2-gtk-3.0, gir1.2-gtk-4.0, gir1.2-gtk4sessionlock-1.0, gir1.2-gtklayershell-0.1, gir1.2-polkit-1.0, grim, gurim-comum (>= 1.0.5), ilha (>= 0.3.0~gurim16), libglib2.0-bin, libgtk4-layer-shell0, libnotify-bin, libpam0g, libpython3.14, pkexec, policykit-1-gnome, polkitd, procps, python3, python3-gi, python3-gi-cairo, slurp, swaybg, swayidle, swaylock, wireplumber, wl-clipboard, xdg-desktop-portal-gtk, xdg-desktop-portal-wlr, xwayland
-Recommends: cups-client, cups-pk-helper, ddcutil, gammastep, python3-cups
+Depends: @SHLIBS@, bluez, breeze-gtk-theme, gir1.2-gtk-3.0, gir1.2-gtk-4.0, gir1.2-gtk4sessionlock-1.0, gir1.2-gtklayershell-0.1, gir1.2-polkit-1.0, grim, gurim-comum (>= 1.0.5), ilha (>= 0.3.0~gurim16), libglib2.0-bin, libgtk4-layer-shell0, libkf6config-bin, libnotify-bin, libpam0g, libpython3.14, network-manager, pkexec, plasma-integration, policykit-1-gnome, polkitd, procps, pulseaudio-utils, python3, python3-gi, python3-gi-cairo, slurp, swaybg, swayidle, swaylock, upower, wireplumber, wl-clipboard, xdg-desktop-portal-gtk, xdg-desktop-portal-wlr, xwayland
+Recommends: cups-client, cups-pk-helper, ddcutil, gammastep, power-profiles-daemon, python3-cups
 Conflicts: umbriel
 Maintainer: Gurim OS <contato@gurimos.cloud>
 Homepage: https://github.com/eritongrnascimento-svg/gurim-desktop
 Description: Gurim Desktop Environment (GDE), a área de trabalho do Gurim OS (beta)
- Sessão de área de trabalho opcional, que aparece na tela de entrada ao lado do
- Plasma. Une a Gurim Shell ao compositor Umbriel, sem usar o KWin.
+ Área de trabalho completa: une a Gurim Shell ao compositor Umbriel. Não usa o
+ Plasma nem o KWin, e funciona sem eles instalados.
  .
- Versão beta: o Plasma continua instalado, ao lado.
+ Com o Plasma também no PC, cada um abre só na própria sessão.

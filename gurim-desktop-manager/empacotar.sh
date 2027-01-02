@@ -21,7 +21,7 @@ install -Dm644 -t "$s/$nome/dados/apps" dados/apps/*.svg
 install -Dm644 dados/gurim-desktop-manager.svg "$s/icons/hicolor/scalable/apps/gurim-desktop-manager.svg"
 install -Dm644 -t "$s/applications" sistema/cloud.gurimos.DesktopManager.desktop
 install -Dm644 -t "$s/polkit-1/actions" sistema/cloud.gurimos.desktop-manager.policy
-install -Dm644 -t "$p/usr/lib/systemd/system" sistema/gurim-desktop-manager.service
+install -Dm644 -t "$p/usr/lib/systemd/system" sistema/gurim-desktop-manager.service sistema/gurim-desktop-manager-remover.service
 install -Dm644 empacotamento/copyright "$s/doc/$nome/copyright"
 gzip -9n -c empacotamento/changelog > "$s/doc/$nome/changelog.gz"
 python3 -I - "$p/usr/bin/$nome" "$b/aplicar" "$b"/gestor/*.py <<'P'

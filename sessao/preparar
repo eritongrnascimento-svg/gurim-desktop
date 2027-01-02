@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
 """Lê telas, teclado e cursor já escolhidos no Plasma e gera a configuração desta sessão.
 
-Só leitura: nada é gravado nos arquivos do usuário. O resultado fica em $XDG_RUNTIME_DIR e some ao sair.
+Nada é gravado nos arquivos do Plasma. O resultado fica em $XDG_RUNTIME_DIR e some ao sair; só a escolha do gerenciador de arquivos
+fica em ~/.config/gurim-mimeapps.list, que apenas esta sessão lê.
 `--fundo` mostra o papel de parede em uso; `--imagem` só diz qual é.
 """
 import configparser, glob, json, os, re, shutil, subprocess, sys
@@ -309,6 +310,24 @@ def cofre(pasta):
             f.write(texto.replace("portal.Secret=kwallet", "portal.Secret=gnome-keyring"))
 
 
+def arquivos():
+    """Com o Gurim Files instalado, toda pasta abre nele, seja qual for o programa que pediu. A janela de abrir e salvar também segue isto."""
+    if not (os.path.exists("/usr/bin/gurim-files") and os.path.exists("/usr/share/applications/io.github.gurim.Files.desktop")):
+        return
+    alvo, c, grupo = os.path.join(CONF, "gurim-mimeapps.list"), ini("gurim-mimeapps.list"), "Default Applications"
+    if not c.has_section(grupo):
+        c.add_section(grupo)
+    antes = dict(c.items(grupo))
+    for tipo in ("inode/directory", "x-directory/normal", "x-scheme-handler/file"):
+        c.set(grupo, tipo, "io.github.gurim.Files.desktop")
+    if dict(c.items(grupo)) == antes:
+        return
+    os.makedirs(CONF, exist_ok=True)
+    with open(alvo + ".novo", "w", encoding="utf-8") as f:
+        c.write(f, space_around_delimiters=False)
+    os.replace(alvo + ".novo", alvo)
+
+
 def main():
     if sys.argv[1:] == ["--imagem"]:
         print(papel() or "")
@@ -323,6 +342,10 @@ def main():
         cofre(pasta)
     except OSError as e:
         print(f"gurim-desktop: cofre dos Flatpaks: {e!r}", file=sys.stderr)
+    try:
+        arquivos()
+    except (OSError, configparser.Error) as e:
+        print(f"gurim-desktop: gerenciador de arquivos: {e!r}", file=sys.stderr)
 
     def aceita(linhas):
         with open(alvo, "w", encoding="utf-8") as g:
@@ -363,4 +386,5 @@ def main():
     aceita(certo)
 
 
-main()
+if __name__ == "__main__":
+    main()

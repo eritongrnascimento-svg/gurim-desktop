@@ -6,6 +6,8 @@ show_cheatsheet = false
 # Abrir e salvar arquivos pelo portal, que mostra o Gurim Files. O Qt já reconhece o tema do KDE sozinho: escrever QT_QPA_PLATFORMTHEME
 # aqui fazia os apps em Flatpak, como o OBS, abrirem uma janela simples, sem os discos.
 PLASMA_INTEGRATION_USE_PORTAL = "1"
+# O mesmo para os apps do GTK 3, como o Firefox: sem isto cada um mostra a janela de arquivos do GTK.
+GTK_USE_PORTAL = "1"
 # Os apps escolhem o cofre de senhas por aqui. Sem isto, Chrome e Claude trocam de cofre e perdem o login.
 KDE_FULL_SESSION = "true"
 KDE_SESSION_VERSION = "6"

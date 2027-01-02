@@ -252,7 +252,7 @@ Rectangle {
                     var nomes = []
                     for (var i = 0; i < count; i++) nomes.push(itemAt(i) ? String(itemAt(i).file) : "")
                     if (!/gurim-manutencao/.test(nomes[tela.sessao] || "")) return
-                    var outra = nomes.findIndex(n => /plasma\.desktop$/.test(n))
+                    var outra = nomes.findIndex(n => /gurim-desktop\.desktop$/.test(n))
                     if (outra < 0) outra = nomes.findIndex(n => !/gurim-manutencao/.test(n))
                     if (outra >= 0) tela.sessao = outra
                 }

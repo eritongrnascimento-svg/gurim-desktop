@@ -3,6 +3,9 @@
 
   aplicar ligar|desligar|padrao|desinstalar gde|plasma
   aplicar instalar gde|plasma [app do Gurim...]
+  aplicar agendar gde|plasma    remove quando o PC ligar, antes da tela de entrada (para a área que está em uso)
+  aplicar desistir     cancela o que foi agendado
+  aplicar pendente     ao ligar o PC: faz o que foi agendado
   aplicar conferir     ao ligar o PC e quando um pacote muda uma sessão
   aplicar soltar       ao remover o Desktop Manager
 Saída: linhas "tipo<TAB>valor<TAB>valor", que a janela lê. Uma falha não para as linhas seguintes se a janela fechar.
@@ -15,7 +18,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from gestor.ambientes import AMBIENTES, Recusa, Sistema, em_uso, outro, versao  # noqa: E402
+from gestor.ambientes import AMBIENTES, FICAM, PENDENTE, Recusa, Sistema, em_uso, outro, simular, talvez, versao  # noqa: E402
 from gestor.apps import APPS  # noqa: E402
 
 AMB = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8", "DEBIAN_FRONTEND": "noninteractive", "HOME": "/root"}
@@ -82,14 +85,20 @@ def instalar(s, a, apps):
     if novo:
         diz("item", a, "instalando")
         refazer = [p for p in AMBIENTES[a]["remover"] if versao(p)]  # instalado, mas com peças faltando
-        ok, t = apt(a, "--no-remove", *(["--reinstall"] if refazer else []), "install", "--", *AMBIENTES[a]["pacotes"])
+        # A lista inteira, para não faltar nada. Uma peça que este repositório não tem fica de fora; as principais são obrigatórias.
+        extras = [p for p in AMBIENTES[a]["opcionais"] if existe(p)]
+        magro = ["--no-install-recommends"] if extras else []
+        ok, t = apt(a, "--no-remove", *magro, *(["--reinstall"] if refazer else []), "install", "--", *AMBIENTES[a]["pacotes"], *extras)
         if not ok or not s.funciona(a):
             diz("item", a, "falhou", erro_do_apt(t))
             raise Recusa(f"O {AMBIENTES[a]['nome']} não foi instalado. " + erro_do_apt(t))
     diz("item", a, "pronto")
     if a == "gde":
         ligar_login()
-    s.definir_padrao(a)
+    if a == "plasma" and s.entrada("gde"):
+        s.ligar(a)  # entra como segunda opção: quem já usa o Gurim Desktop continua nele e troca o padrão se quiser
+    else:
+        s.definir_padrao(a)
     falhas = 0
     for p in apps:
         if versao(p):
@@ -102,25 +111,66 @@ def instalar(s, a, apps):
     diz("fim", falhas)
 
 
-def desinstalar(s, a):
+def existe(p):
+    """O repositório deste PC tem o pacote?"""
+    r = subprocess.run(["/usr/bin/apt-cache", "policy", "--", p], env=AMB, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", check=False).stdout
+    m = re.search(r"^  Candidate: (.*)$", r, re.M)
+    return bool(m and m[1] != "(none)")
+
+
+def conta(s, a):
+    """Confere se a área pode sair e diz (pacotes, sobras). Nada muda aqui."""
     b = outro(a)
     if not s.instalado(a):
         raise Recusa(f"O {AMBIENTES[a]['nome']} não está instalado.")
-    if em_uso(a):
-        raise Recusa(f"O {AMBIENTES[a]['nome']} está aberto agora. Entre pelo {AMBIENTES[b]['nome']} e tente de novo.")
     if not s.funciona(b):
         raise Recusa(f"O {AMBIENTES[b]['nome']} não está pronto para entrar. Desinstalar agora deixaria o PC sem área de trabalho.")
     alvo = [p for p in AMBIENTES[a]["remover"] if versao(p)]
-    r = subprocess.run([*APT, "-s", "remove", "--", *alvo], env=AMB, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", check=False)
-    sai = re.findall(r"^Remv (\S+)", r.stdout, re.M)
-    if r.returncode or not sai:
-        raise Recusa(erro_do_apt(r.stdout + r.stderr))
-    demais = [p for p in sai if not re.match(AMBIENTES[a]["podem_sair"], p.split(":")[0])]
-    if demais or re.search(r"^Inst ", r.stdout, re.M):
+    erros = []
+
+    def correr(args):
+        r = subprocess.run([*APT, "-s", *args], env=AMB, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", check=False)
+        if r.returncode:
+            erros.append(r.stdout + r.stderr)
+            return None
+        return r.stdout
+    sai, sobras = simular(alvo, correr, talvez(a))
+    if not sai:
+        raise Recusa(erro_do_apt(erros[0]) if erros else "O instalador trocaria outros programas. Para não mudar nada, parei.")
+    demais = [p for p in sai if p not in alvo and (re.match(FICAM, p) or not re.match(AMBIENTES[a]["podem_sair"], p))]
+    if demais:
         raise Recusa("Outros programas sairiam junto: " + ", ".join(demais[:6]) + ". Para não apagar nada, parei.")
+    return sai, sobras
+
+
+def agendar(s, a):
+    conta(s, a)
+    s.gravar(a + "\n", PENDENTE)
+
+
+def desistir(s):
+    if os.path.lexists(s.p(PENDENTE)):
+        os.unlink(s.p(PENDENTE))
+
+
+def pendente(s):
+    a = (s.ler(PENDENTE) or "").strip()
+    desistir(s)  # antes de começar: se algo der errado, o próximo início não tenta de novo sozinho
+    if a in AMBIENTES and s.instalado(a):
+        desinstalar(s, a)
+
+
+def desinstalar(s, a):
+    b = outro(a)
+    if em_uso(a):
+        raise Recusa(f"O {AMBIENTES[a]['nome']} está aberto agora. Entre pelo {AMBIENTES[b]['nome']} e tente de novo.")
+    sai, sobras = conta(s, a)
+    desistir(s)
+    if b == "gde":
+        ligar_login()
     s.definir_padrao(b)  # antes de remover: se faltar luz no meio, a entrada certa já está marcada
     diz("item", a, "removendo")
-    ok, t = apt(a, "--no-auto-remove", "remove", "--", *alvo)
+    ok, t = apt(a, "--no-auto-remove", "purge", "--", *sai, *sobras)
     s.conferir()
     if not ok:
         raise Recusa("Não terminou. " + erro_do_apt(t))
@@ -132,9 +182,9 @@ def main(args):
         sys.exit("precisa ser administrador")
     pedido, resto = (args[0] if args else ""), args[1:]
     s = Sistema()
-    if pedido in ("conferir", "soltar") and not resto:
+    if pedido in ("conferir", "soltar", "pendente", "desistir") and not resto:
         pass
-    elif pedido in ("ligar", "desligar", "padrao", "desinstalar") and len(resto) == 1 and resto[0] in AMBIENTES:
+    elif pedido in ("ligar", "desligar", "padrao", "desinstalar", "agendar") and len(resto) == 1 and resto[0] in AMBIENTES:
         pass
     elif pedido == "instalar" and resto and resto[0] in AMBIENTES and all(x in APPS for x in resto[1:]):
         pass
@@ -154,6 +204,10 @@ def main(args):
             instalar(s, resto[0], list(dict.fromkeys(resto[1:])))
         elif pedido == "desinstalar":
             desinstalar(s, resto[0])
+        elif pedido == "agendar":
+            agendar(s, resto[0])
+        elif pedido in ("pendente", "desistir"):
+            globals()[pedido](s)
         elif pedido == "padrao":
             s.definir_padrao(resto[0])
         elif pedido == "conferir":

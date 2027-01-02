@@ -18,7 +18,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 from gestor import visual as V  # noqa: E402
-from gestor.ambientes import AMBIENTES, Sistema, em_uso, outro, versao  # noqa: E402
+from gestor.ambientes import AMBIENTES, PENDENTE, Sistema, em_uso, outro, simular, talvez, versao  # noqa: E402
 from gestor.apps import APPS, GRUPOS, RECOMENDADOS  # noqa: E402
 
 DADOS = next(p for p in ("/usr/share/gurim-desktop-manager", FONTE) if os.path.isdir(os.path.join(p, "dados")))
@@ -218,9 +218,14 @@ class Janela(Gtk.ApplicationWindow):
         if not d["funciona"]:
             pe.add(botao("Instalar" if not d["instalado"] else "Consertar", lambda: self.comecar(a), "pr"))
         else:
-            x = botao("Desinstalar", lambda: self.desinstalar(a), ligado=pode and not usando)
-            if usando or not pode:
-                x.set_tooltip_text(f"Entre pelo {AMBIENTES[b]['nome']} para desinstalar este." if usando else f"O {AMBIENTES[b]['nome']} precisa estar instalado e ligado.")
+            if (self.s.ler(PENDENTE) or "").strip() == a:
+                sub = "Sai quando o PC ligar de novo"
+                c.add(rot(sub, "g-suave"))
+                x = botao("Cancelar desinstalação", lambda: self.pedir(["desistir"]))
+            else:
+                x = botao("Desinstalar", lambda: self.desinstalar(a), ligado=pode)
+                if not pode:
+                    x.set_tooltip_text(f"O {AMBIENTES[b]['nome']} precisa estar instalado e ligado: uma das duas fica sempre no PC.")
             pe.add(x)
             pe.add(botao("Já é o padrão", ligado=False) if padrao else botao("Usar como padrão" if d["visivel"] else "Ligar e usar como padrão", lambda: self.pedir(["padrao", a]), "pr"))
         c.pack_end(pe, False, False, 0)
@@ -238,8 +243,6 @@ class Janela(Gtk.ApplicationWindow):
 
     def trocar(self, a, ligar):
         if not self.ocupado:
-            if not ligar and a == "plasma" and not self.ja_usou():
-                return self.tela_principal("Entre uma vez no Gurim Desktop antes de desligar o Plasma. Assim você confirma que ele funciona na sua placa de vídeo.")
             self.pedir(["ligar" if ligar else "desligar", a])
 
     @staticmethod
@@ -247,20 +250,28 @@ class Janela(Gtk.ApplicationWindow):
         return em_uso("gde") or os.path.exists(os.path.join(CONFIG, "painel.json")) or os.path.exists(os.path.join(CONFIG, "ponte.json"))
 
     def desinstalar(self, a):
-        nome = AMBIENTES[a]["nome"]
+        nome, outra, usando = AMBIENTES[a]["nome"], AMBIENTES[outro(a)]["nome"], em_uso(a)
         alvo = [p for p in AMBIENTES[a]["remover"] if versao(p)]
-        try:
-            r = subprocess.run(["apt-get", "-s", "remove", "--", *alvo], capture_output=True, text=True, errors="replace", timeout=60, stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C.UTF-8"}, check=False).stdout
-        except (OSError, subprocess.SubprocessError):
-            r = ""
-        sai = re.findall(r"^Remv (\S+)", r, re.M)
+
+        def correr(args):
+            try:
+                r = subprocess.run(["apt-get", "-s", *args], capture_output=True, text=True, errors="replace", timeout=60, stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C.UTF-8"}, check=False)
+                return None if r.returncode else r.stdout
+            except (OSError, subprocess.SubprocessError):
+                return None
+        sai, sobras = simular(alvo, correr, talvez(a))
+        texto = f"Saem {len(sai) + len(sobras) or len(alvo)} pacotes, com as sobras. Seus arquivos, senhas e programas ficam. Dá para instalar de novo por aqui, com internet."
+        if usando:
+            texto += f"\n\nO {nome} está em uso agora. Ele sai quando o PC ligar de novo, antes da tela de entrada. Isso leva alguns minutos."
+        if a == "plasma" and not self.ja_usou():
+            texto += f"\n\nVocê ainda não entrou no {outra} neste PC. Se ele não abrir na sua placa de vídeo, não haverá outra área de trabalho."
         d = Gtk.MessageDialog(transient_for=self, modal=True, buttons=Gtk.ButtonsType.NONE, text=f"Desinstalar o {nome}?",
-                              secondary_text=f"Saem {len(sai) or len(alvo)} pacotes: {', '.join(sai or alvo)}.\n\nSeus arquivos, senhas e programas ficam. Dá para instalar de novo por aqui, com internet.")
+                              secondary_text=texto)
         V.dialogo(d, "Desktop Manager")
         d.add_button("Cancelar", Gtk.ResponseType.CANCEL)
-        d.add_button("Desinstalar", Gtk.ResponseType.OK).get_style_context().add_class("destructive-action")
+        d.add_button("Desinstalar ao reiniciar" if usando else "Desinstalar", Gtk.ResponseType.OK).get_style_context().add_class("destructive-action")
         d.set_default_response(Gtk.ResponseType.CANCEL)
-        d.connect("response", lambda d, x: (d.destroy(), self.pedir(["desinstalar", a], f"O {nome} foi desinstalado.") if x == Gtk.ResponseType.OK else None))
+        d.connect("response", lambda d, x: (d.destroy(), self.pedir(["agendar" if usando else "desinstalar", a], f"O {nome} sai quando o PC ligar de novo." if usando else f"O {nome} foi desinstalado.") if x == Gtk.ResponseType.OK else None))
         d.show_all()
 
     def pedir(self, args, aviso=""):

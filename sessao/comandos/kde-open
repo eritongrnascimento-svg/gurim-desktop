@@ -1,0 +1,8 @@
+#!/bin/sh
+# O kde-open pede ajuda a uma peça do Plasma que não existe nesta sessão, e falha. Muitos programas abrem pastas e sites por ele.
+for a; do
+  shift
+  case $a in -*|'') ;; *) set -- "$@" "$a" ;; esac
+done
+[ $# -gt 0 ] || { echo "Uso: kde-open ENDEREÇO" >&2; exit 1; }
+exec gio open "$@"

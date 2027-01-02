@@ -15,5 +15,10 @@ Slice=session.slice
 ExecStartPre=-/usr/lib/gurim-desktop/sem-plasma ligar
 # Só roda quando o compositor está pronto: sem esta marca, a "sessao" sabe que ele não abriu.
 ExecStartPost=-/usr/lib/gurim-desktop/abriu entrou
+# Um app que ficou aberto na saída pode religar o portal antes de a sessão anterior fechar. As peças dele caem com o compositor, e
+# a sessão nova fica esperando por elas: o OBS não acha tela e os apps demoram a abrir. Aqui começam todas de novo, juntas.
+ExecStartPost=-/usr/bin/systemctl --user --no-block restart xdg-desktop-portal-wlr.service xdg-desktop-portal-gtk.service xdg-desktop-portal.service
+# Só existe com o Gurim Files instalado.
+ExecStartPost=-/usr/bin/systemctl --user --no-block restart gurim-files-portal.service
 ExecStopPost=-/usr/lib/gurim-desktop/sem-plasma desligar
 ExecStart=/usr/lib/gurim-desktop/bin/umbriel -c %t/gurim-desktop/umbriel.toml

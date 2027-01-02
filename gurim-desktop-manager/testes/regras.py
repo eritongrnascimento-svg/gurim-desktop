@@ -73,4 +73,20 @@ s.definir_padrao("plasma"); ok(not s._escondida(X), "Plasma escolhido: o X11 apa
 s = nova(); s.gravar("escolha=gde\n", "etc/gurim/desktop.conf"); s.conferir(); ok(s._escondida(X), "vale também para a escolha feita no instalador")
 os.unlink(s.p("usr/lib/gurim-desktop/bin/umbriel")); s.conferir(); ok(s.visivel("plasma"), "Gurim quebrado: o Plasma continua lá")
 s = nova(); s.gravar("[Desktop Entry]\nExec=/meu\n", L + X); s.definir_padrao("gde"); ok("/meu" in s.ler(L + X), "sessão X11 feita à mão não é tocada")
+from gestor.ambientes import simular, talvez
+def apt_falso(direto, orfaos_antes, orfaos_depois, inst=""):
+    def correr(args):
+        l = lambda ps: "".join(f"Remv {p} [1]\n" for p in ps)
+        if args == ["autoremove"]: return l(orfaos_antes)
+        return l(direto) + (l(orfaos_antes + orfaos_depois) if "--auto-remove" in args else "") + inst
+    return correr
+d, o = simular(["plasma-desktop"], apt_falso(["plasma-desktop", "kwin-x11:amd64"], ["meu-antigo"], ["plasma-desktop-data", "upower", "network-manager", "gurim-notes", "libkwin-x11-6"]))
+ok(d == ["plasma-desktop", "kwin-x11"] and o == ["plasma-desktop-data", "libkwin-x11-6"], "sobras: só as novas, e nunca rede, energia ou apps do Gurim")
+def smart(args):
+    sai = [p for p in args if p in ("plasma-desktop", "kscreen", "kactivitymanagerd")] + (["gurim-smart"] if "kscreen" in args else [])
+    return "".join(f"Remv {p} [1]\n" for p in sai)
+ok("kdenetwork-filesharing" not in talvez("plasma", lambda p: p != "gurim-compartilhar") and "kdenetwork-filesharing" in talvez("plasma", lambda p: True), "a rede do KDE só sai com o Gurim Compartilhar instalado")
+ok(simular(["plasma-desktop"], smart, ["kscreen", "kactivitymanagerd"])[0] == ["plasma-desktop", "kactivitymanagerd"], "peça que o Smart usa fica; a que ninguém usa sai")
+ok(simular(["x"], lambda a: None) == ([], []), "apt que recusa não vira lista vazia aceita")
+ok(simular(["x"], apt_falso(["x"], [], [], "Inst outro (1)\n")) == ([], []), "não aceita troca por outro pacote")
 print("falhas =", falhas); sys.exit(bool(falhas))

@@ -4,6 +4,8 @@ PartOf=graphical-session.target
 After=umbriel.service
 
 [Service]
+# Liga antes do portal: se o GTK perguntasse a ele, um esperaria o outro por 25 segundos.
+UnsetEnvironment=GTK_USE_PORTAL
 ExecStart=/usr/lib/gurim-desktop/preparar --fundo
 Restart=always
 RestartSec=1

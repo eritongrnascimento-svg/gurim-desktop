@@ -1,0 +1,15 @@
+[Unit]
+Description=Gurim OS: remove a área de trabalho que a pessoa mandou desinstalar
+ConditionPathExists=/var/lib/gurim-desktop-manager/remover
+After=local-fs.target dbus.service systemd-tmpfiles-setup.service
+Before=gurim-desktop-manager.service gurim-login-prova.service display-manager.service
+
+[Service]
+Type=oneshot
+ExecStartPre=-/usr/bin/plymouth display-message --text=Desinstalando\x20a\x20área\x20de\x20trabalho.\x20Não\x20desligue.
+ExecStart=/usr/lib/gurim-desktop-manager/aplicar pendente
+ExecStartPost=-/usr/bin/plymouth hide-message --text=Desinstalando\x20a\x20área\x20de\x20trabalho.\x20Não\x20desligue.
+TimeoutStartSec=20min
+
+[Install]
+WantedBy=graphical.target

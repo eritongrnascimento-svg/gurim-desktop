@@ -2,9 +2,12 @@
 set -e
 if [ "$1" = remove ] || [ "$1" = purge ]; then
   if command -v deb-systemd-helper >/dev/null; then
-    deb-systemd-helper disable gurim-desktop-manager.service >/dev/null || true
-    [ "$1" != purge ] || deb-systemd-helper purge gurim-desktop-manager.service >/dev/null || true
+    for u in gurim-desktop-manager.service gurim-desktop-manager-remover.service; do
+      deb-systemd-helper disable "$u" >/dev/null || true
+      [ "$1" != purge ] || deb-systemd-helper purge "$u" >/dev/null || true
+    done
   fi
+  rm -rf /var/lib/gurim-desktop-manager
   if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
 fi
 exit 0

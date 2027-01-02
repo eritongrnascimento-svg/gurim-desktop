@@ -5,6 +5,8 @@ After=umbriel.service gurim-desktop-bandeja.service ilha.service
 ConditionPathExists=/usr/bin/lpstat
 
 [Service]
+# Liga antes do portal: se o GTK perguntasse a ele, um esperaria o outro por 25 segundos.
+UnsetEnvironment=GTK_USE_PORTAL
 ExecStart=/usr/lib/gurim-desktop/impressao
 Restart=on-failure
 RestartSec=5

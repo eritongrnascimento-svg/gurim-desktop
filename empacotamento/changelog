@@ -1,3 +1,15 @@
+gurim-desktop (0.1.0~beta2.13) resolute; urgency=medium
+
+  * O Gurim Files abre as pastas de todos os programas: também dos que chamam outro gerenciador pelo nome, do "mostrar na pasta" do navegador e da janela de abrir e salvar. O Dolphin continua abrindo pelo menu.
+  * Tema escuro: os apps do Gurim voltam a ter as folgas, os botões e o fundo dos menus.
+  * Ao sair e entrar de novo com um app ainda aberto, o OBS e os outros apps voltam a achar a tela para gravar, e os apps não demoram mais a abrir.
+  * Abre também quando a placa de vídeo não serve, como no VirtualBox sem 3D: se ela falhar, tenta de novo desenhando pelo processador.
+  * Nunca abre o Plasma no lugar: se o vídeo não ligar de jeito nenhum, volta à tela de entrada com o aviso.
+  * Funciona sem o Plasma instalado: declara as peças que usa.
+  * Os ajustes da Ilha deixam de se misturar com os do Plasma (precisa do gurim-comum 1.0.7).
+
+ -- Gurim OS <contato@gurimos.cloud>  Fri, 01 Jan 2027 21:44:36 -0300
+
 gurim-desktop (0.1.0~beta2.12) resolute; urgency=medium
 
   * O desfoque agora faz parte da janela: tem a forma e a transparência dela e some junto, em vez de ficar como um quadro solto na tela.
