@@ -1,3 +1,9 @@
+gurim-login (0.1.0~beta2.14) resolute; urgency=medium
+
+  * Mesma versão do Gurim Desktop.
+
+ -- Gurim OS <contato@gurimos.cloud>  Sat, 02 Jan 2027 10:07:57 -0300
+
 gurim-login (0.1.0~beta2.13) resolute; urgency=medium
 
   * A tela de antes só volta se a do Gurim não abrir, ou depois de cinco inícios seguidos sem ninguém entrar. Ver a tela e desligar não conta mais como falha.

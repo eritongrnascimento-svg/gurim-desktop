@@ -12,6 +12,7 @@ from gi.repository import Gdk, GLib, Gtk, GtkLayerShell as Camada
 import posicoes
 import visual as V
 
+PARADO, DENTRO = 2000, 3000  # quanto a caixinha espera, em ms, com o mouse fora dela e parado dentro dela
 LARG, ALT, VAO, BORDA = 84, 50, 10, 12  # cada desenho, o espaço entre eles e a margem de dentro
 CSS = "window.dl { background: transparent; }"
 
@@ -83,6 +84,7 @@ class Layouts:
         self.dentro = False    # o ponteiro está na caixinha
         self.esperas = {}
         self.alvo = ""         # a janela da caixinha aberta
+        self.como_estava = None  # o lugar e o tamanho dela quando a caixinha abriu
         self.opcoes, self.areas = [], {}
         self.onde = None       # (x, y, largura, altura) da folha aberta, na tela
         self.barra, self.caixinha = Folha("gurim-desktop-layouts", False), Folha("gurim-desktop-layouts", True)
@@ -103,7 +105,7 @@ class Layouts:
         s = socket.socket(socket.AF_UNIX)
         try:
             s.connect(os.environ["UMBRIEL_SOCKET"])
-            s.sendall(b'{"cmd":"subscribe","events":["snap"]}\n')
+            s.sendall(b'{"cmd":"subscribe","events":["snap","windows"]}\n')
         except (OSError, KeyError) as e:
             return print("layouts:", e, file=sys.stderr)
         s.setblocking(False)
@@ -129,6 +131,9 @@ class Layouts:
             if "err" in e:  # compositor de outra versão, sem este aviso
                 print("layouts:", e["err"], file=sys.stderr)
                 return False
+            if e.get("event") == "windows":
+                self.janelas(e.get("data"))
+                continue
             d = e.get("data") or {}
             # Muitos movimentos de uma vez: só o último interessa.
             if d.get("kind") == "drag" and n + 1 < len(linhas) and b'"drag"' in linhas[n + 1]:
@@ -139,6 +144,15 @@ class Layouts:
                 print("layouts:", repr(erro), file=sys.stderr)
                 self.fechar()
         return True
+
+    def janelas(self, lista):
+        """A caixinha é de uma janela: se ela fechou, encolheu ou saiu do lugar, some na hora, mesmo com o mouse parado."""
+        if self.caixinha.get_visible() and isinstance(lista, list) and self.retrato(lista) != self.como_estava:
+            self.fechar()
+
+    def retrato(self, lista):
+        j = next((j for j in lista if j["id"] == self.alvo), None)
+        return j and [j.get(c) for c in ("x", "y", "w", "h", "minimized", "maximized", "fullscreen", "workspace")]
 
     def gosto(self, nome):
         try:
@@ -222,14 +236,19 @@ class Layouts:
         u, d = self.util, self.tudo
         direita = u["x"] - self.canto[0] + u["width"]
         # Botões à esquerda: o aviso traz a borda esquerda da janela, e a caixinha abre para o lado de dentro.
-        janela = next((j for j in pedido("windows") or [] if j["id"] == d["window"]), None)
-        esquerda = janela and abs(janela["x"] - self.canto[0] - d["x"]) < 2
+        lista = pedido("windows") or []
+        janela = next((j for j in lista if j["id"] == d["window"]), None)
+        if not janela or janela.get("minimized"):  # fechou entre o aviso e agora
+            return self.fechar()
+        esquerda = abs(janela["x"] - self.canto[0] - d["x"]) < 2
         x = d["x"] - 6 if esquerda else d["x"] - l + 6
         x = max(u["x"] - self.canto[0] + 6, min(direita - l - 6, x))
         y = min(d["y"] + 2, u["y"] - self.canto[1] + u["height"] - h - 6)
         self.onde, self.dentro, self.alvo = (x, y, l, h), False, d["window"]
+        self.como_estava = self.retrato(lista)
         self.medir(colunas)
         self.caixinha.por(self.monitor, *self.onde)
+        self.depois("cansar", PARADO, self.fechar)
 
     def medir(self, colunas):
         """Os retângulos de cada lugar, para pintar e para saber onde o ponteiro está."""
@@ -257,6 +276,7 @@ class Layouts:
         # Só o movimento prova que o ponteiro está aqui: ao abrir, o GTK repete uma entrada antiga.
         self.dentro = True
         self.cancelar("sair")
+        self.depois("cansar", DENTRO, self.fechar)
         self.apontar(e.x, e.y)
 
     def saiu(self, *_):
