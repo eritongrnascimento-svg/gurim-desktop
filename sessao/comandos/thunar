@@ -1,0 +1,28 @@
+#!/bin/sh
+# Muitos programas não perguntam qual é o gerenciador de arquivos: chamam um pelo nome. Nesta sessão a pasta abre no Gurim Files.
+# Sem uma pasta no pedido (a pessoa abriu esse programa pelo menu), ou sem o Gurim Files, roda o programa de verdade.
+n=${0##*/} real=/usr/bin/${0##*/} files=/usr/bin/gurim-files pasta=
+for a; do
+  case $a in
+    -*|'') ;;
+    file:/*|trash:/*|smb:/*|sftp:/*|ftp:/*) pasta=1 ;;
+    *:/*) pasta=; break ;; # endereço que só o programa de origem entende
+    *) pasta=1 ;;
+  esac
+done
+if [ -x "$files" ] && [ -n "$pasta" ]; then
+  modo=
+  for a; do
+    shift
+    case $a in
+      -s|--select) modo=--mostrar ;;
+      -*|'') ;;
+      *) set -- "$@" "$a" ;;
+    esac
+  done
+  exec "$files" ${modo:+"$modo"} "$@"
+fi
+[ ! -x "$real" ] || exec "$real" "$@"
+[ ! -x "$files" ] || exec "$files"
+echo "$n: programa não encontrado" >&2
+exit 127

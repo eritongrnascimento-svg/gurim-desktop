@@ -1,6 +1,8 @@
 #!/bin/sh
 # Entrada da sessão Gurim Desktop: lê as telas, o teclado e o cursor do usuário e liga o compositor.
 L=/usr/lib/gurim-desktop
+# Os ajustes da Ilha são de cada área de trabalho: o que muda no Plasma não mexe aqui, nem o contrário. Precisa vir antes de a Ilha ligar.
+[ ! -x /usr/lib/gurim/gurim-ilha-por-desktop ] || timeout 5 /usr/lib/gurim/gurim-ilha-por-desktop gurim || true
 $L/preparar || echo "gurim-desktop: não consegui ler os ajustes; uso o padrão" >&2
 [ -s "$XDG_RUNTIME_DIR/gurim-desktop/umbriel.toml" ] || { echo "gurim-desktop: sem configuração, saindo" >&2; exit 0; }
 # Só o portal precisa ver "Gurim" sem o sufixo KDE. Com o sufixo ele
@@ -9,8 +11,13 @@ $L/preparar || echo "gurim-desktop: não consegui ler os ajustes; uso o padrão"
 portal_dir=${XDG_RUNTIME_DIR:?}/systemd/user/xdg-desktop-portal.service.d
 captura_dir=${XDG_RUNTIME_DIR:?}/systemd/user/xdg-desktop-portal-wlr.service.d
 captura_conf=$captura_dir/90-gurim.conf
+# "Mostrar na pasta" pedido antes de a área de trabalho abrir chamaria o Dolphin, o Nautilus ou outro que estivesse instalado.
+pastas_dbus=$XDG_RUNTIME_DIR/dbus-1/services/org.freedesktop.FileManager1.service
+mkdir -p -- "${pastas_dbus%/*}" &&
+  printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/bin/false\nSystemdService=gurim-desktop-mesa.service\n' > "$pastas_dbus" &&
+  busctl --user --timeout=5 call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null
 limpar_portal() {
-  rm -f -- "$portal_conf" "$captura_conf"
+  rm -f -- "$portal_conf" "$captura_conf" "$pastas_dbus"
   systemctl --user daemon-reload
 }
 if mkdir -p -- "$portal_dir" && portal_conf=$(mktemp "$portal_dir/90-gurim-XXXXXXXX.conf"); then
@@ -52,11 +59,22 @@ for d in $XDG_DATA_DIRS $antes "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/exp
 done
 IFS=$IFS_antes; set +f
 export XDG_DATA_DIRS="$pastas"
-rm -f "$XDG_RUNTIME_DIR/gurim-desktop/abriu"
-$L/bin/start-umbriel &
-p=$!
-trap 'mandado=1; kill -TERM $p 2>/dev/null' HUP INT TERM
-while kill -0 $p 2>/dev/null; do wait $p; r=$?; done
+abriu=$XDG_RUNTIME_DIR/gurim-desktop/abriu
+video_cpu=$XDG_RUNTIME_DIR/systemd/user/umbriel.service.d/90-gurim-video-cpu.conf
+rm -f "$abriu" "$video_cpu"
+trap 'mandado=1; [ -z "$p" ] || kill -TERM $p 2>/dev/null' HUP INT TERM
+for vez in 1 2; do
+  $L/bin/start-umbriel &
+  p=$!
+  while kill -0 $p 2>/dev/null; do wait $p; r=$?; done
+  p=
+  if [ "$vez" = 2 ] || [ -n "$mandado" ] || [ -e "$abriu" ]; then break; fi
+  # Não abriu. A placa de vídeo pode não servir (VirtualBox sem 3D, por exemplo): tenta uma vez desenhando pelo processador. Só o compositor recebe isto.
+  echo "gurim-desktop: o compositor não abriu; tento desenhar pelo processador" >&2
+  mkdir -p -- "${video_cpu%/*}" && printf '[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1\n' > "$video_cpu"
+  systemctl --user daemon-reload; systemctl --user reset-failed umbriel.service 2>/dev/null
+done
+rm -f "$video_cpu"
 # Pacote removido com a sessão aberta: o umbriel-shutdown.target já não existe e o start-umbriel não consegue encerrar.
 # Sem isto o compositor fica solto e a próxima entrada no Plasma perde a Ilha. Parar pelo nome não depende do arquivo.
 if systemctl --user --quiet is-active umbriel.service; then
@@ -69,25 +87,15 @@ done
 [ -z "$r_mascara" ] || systemctl --user daemon-reload
 [ "$r" = 0 ] || echo "gurim-desktop: o compositor terminou com o código $r" >&2
 python3 -I "$L/ponteiros.py" --voltar 2>/dev/null
-systemctl --user unset-environment TERMINAL_EMULATOR XDG_DATA_DIRS XDG_CONFIG_DIRS KDE_FULL_SESSION KDE_SESSION_VERSION QT_QPA_PLATFORMTHEME PLASMA_INTEGRATION_USE_PORTAL XCURSOR_THEME XCURSOR_SIZE
+systemctl --user unset-environment TERMINAL_EMULATOR XDG_DATA_DIRS XDG_CONFIG_DIRS KDE_FULL_SESSION KDE_SESSION_VERSION QT_QPA_PLATFORMTHEME PLASMA_INTEGRATION_USE_PORTAL GTK_USE_PORTAL XCURSOR_THEME XCURSOR_SIZE
 [ -z "$antes_terminal" ] || systemctl --user set-environment "TERMINAL_EMULATOR=$antes_terminal"
 [ -z "$antes_path" ] || systemctl --user set-environment "PATH=$antes_path"
 [ -z "$antes_conf" ] || systemctl --user set-environment "XDG_CONFIG_DIRS=$antes_conf"
 [ -z "$antes" ] || systemctl --user set-environment "XDG_DATA_DIRS=$antes"
-# O compositor nem chegou a abrir: a pessoa não pode voltar à tela de entrada sem saber por quê. Com o Plasma ativo, entra nele.
-if [ -z "$mandado" ] && [ ! -e "$XDG_RUNTIME_DIR/gurim-desktop/abriu" ]; then
+# O compositor nem chegou a abrir: a tela de entrada explica o que houve. Nunca abre outra área de trabalho no lugar: quem escolhe é a pessoa.
+if [ -z "$mandado" ] && [ ! -e "$abriu" ]; then
   echo "gurim-desktop: o compositor não abriu nesta máquina" >&2
   python3 -I "$L/abriu" falhou
-  if [ -e /usr/share/wayland-sessions/plasma.desktop ] && command -v startplasma-wayland >/dev/null &&
-     ! grep -qsi '^Hidden=true' /usr/local/share/wayland-sessions/plasma.desktop; then
-    echo "gurim-desktop: abro o Plasma no lugar" >&2
-    limpar_portal
-    trap - EXIT HUP INT TERM
-    unset TERMINAL_EMULATOR
-    export PATH="${PATH#"$L/comandos:"}" XDG_DATA_DIRS="${XDG_DATA_DIRS#/usr/share/gurim-desktop/ocultar:}" XDG_CONFIG_DIRS="${antes_conf:-/etc/xdg}"
-    export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE DESKTOP_SESSION=plasma
-    exec startplasma-wayland
-  fi
 fi
 # Sempre 0: o SDDM entende o código 1 como erro de senha e deixa a tela preta, sem voltar à tela de entrada.
 exit 0

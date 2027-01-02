@@ -1,5 +1,5 @@
 Package: gurim-desktop-manager
-Version: 0.1.0~alfa2
+Version: 0.1.0~alfa3
 Section: admin
 Priority: optional
 Architecture: all
@@ -8,6 +8,6 @@ Recommends: libnotify-bin
 Maintainer: Gurim OS <contato@gurimos.cloud>
 Homepage: https://gurimos.cloud
 Description: Desktop Manager, as áreas de trabalho do Gurim OS
- Instala, liga, desliga e escolhe entre o Gurim Desktop e o KDE Plasma. A área
- desligada some da tela de entrada e continua instalada. Uma das duas fica
- sempre ligada. Remover este programa faz as duas voltarem a aparecer.
+ Instala, liga, desliga, desinstala e escolhe entre o Gurim Desktop e o KDE
+ Plasma. A área desligada some da tela de entrada e continua instalada. A
+ desinstalada sai por inteiro. Uma das duas fica sempre no PC. Remover este programa faz as duas voltarem a aparecer.

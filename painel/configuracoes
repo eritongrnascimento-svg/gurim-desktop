@@ -1875,6 +1875,8 @@ class Painel(Gtk.ApplicationWindow):
                     self.dizer(f"Não deu para salvar o terminal padrão: {erro}")
             self.linha(a, "utilities-terminal", "Terminal padrão", "", escolha(list(apps_terminal.items()), terminal_atual, troca_terminal, 20))
         for ic, nome, tipos in self.PADROES:
+            if nome == "Arquivos" and os.path.exists("/usr/bin/gurim-files"):
+                continue  # nesta sessão as pastas abrem sempre no Gurim Files
             apps = {x.get_id(): x for x in Gio.AppInfo.get_all_for_type(tipos[0]) if x.get_id()}
             usa = Gio.AppInfo.get_default_for_type(tipos[0], False)
             if usa:

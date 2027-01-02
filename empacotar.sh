@@ -67,6 +67,10 @@ install -m644 sessao/papeis.py sessao/ponteiros.py sessao/posicoes.py sessao/til
 gcc -O2 -Wall -fPIE -pie -Wl,-z,relro,-z,now -s -o "$b/tela-bloqueio" sessao/tela-bloqueio.c -Wl,--no-as-needed -l:libgtk4-layer-shell.so.0 -l:libpython3.14.so.1.0
 chmod 755 "$b/tela-bloqueio"
 bash tema/instalar.sh "$p/usr/share/$nome/ocultar"
+# Um @import para arquivo que não existe deixa os apps GTK sem tema nenhum, e sem aviso na tela.
+for f in $(grep -rhoP '@import url\("file://\K[^"]+' "$p/usr/share/$nome/ocultar/themes" | sort -u); do
+  [ -s "$f" ] || { echo "tema: $f não existe (pacotes breeze-gtk-theme e gurim-comum)"; exit 1; }
+done
 install -Dm755 -t "$b/comandos" sessao/comandos/*
 # Os dez ponteiros, desenhados na hora. O "Gurim" de sempre já vem no sistema.
 mkdir -p "$p/usr/share/icons"; python3 ponteiros/gerar.py "$p/usr/share/icons"
@@ -74,6 +78,7 @@ mkdir -p "$p/usr/share/icons"; python3 ponteiros/gerar.py "$p/usr/share/icons"
 install -m755 painel/configuracoes "$b/"
 python3 painel/gerar-ajustes.py; install -Dm644 painel/ajustes.json "$p/usr/share/$nome/ajustes.json"
 install -Dm644 painel/krunnerrc "$p/usr/share/$nome/ajustes/krunnerrc"
+install -Dm644 painel/io.github.gurim.ConfiguracoesGDE.desktop -t "$p/usr/share/applications"
 install -Dm644 painel/systemsettings.desktop "$p/usr/share/$nome/ocultar/applications/systemsettings.desktop"
 install -Dm644 -t "$p/usr/share/$nome/ocultar/applications" sessao/gurim-desktop-aplicativos.desktop sessao/gurim-desktop-impressao.desktop
 install -Dm644 sessao/nvidia-settings.desktop "$p/usr/share/$nome/ocultar/applications/nvidia-settings.desktop"
@@ -109,7 +114,7 @@ for s in gurim-layout gurim-layout-vigia gurim-dock gurim-desempenho gurim-captu
 done
 # Itens que só servem ao Plasma: somem dos menus nesta sessão, sem desinstalar nem mudar o Plasma.
 # O fundo do login fica no painel; o gammastep é a peça da luz noturna, não um app.
-for s in foot footclient foot-server gammastep gammastep-indicator io.github.gurim.LoginFundo kdesystemsettings org.kde.kwalletmanager org.kde.bluedevilwizard org.kde.bluedevilsendfile org.kde.kinfocenter org.kde.kmenuedit; do
+for s in io.github.gurim.ConfiguracoesGDE foot footclient foot-server gammastep gammastep-indicator io.github.gurim.LoginFundo kdesystemsettings org.kde.kwalletmanager org.kde.bluedevilwizard org.kde.bluedevilsendfile org.kde.kinfocenter org.kde.kmenuedit; do
   printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\n' "$s" | install -Dm644 /dev/stdin "$p/usr/share/$nome/ocultar/applications/$s.desktop"
 done
 install -Dm644 -t "$u" trabalho/f-umbriel/data/umbriel-session.target trabalho/f-umbriel/data/umbriel-shutdown.target

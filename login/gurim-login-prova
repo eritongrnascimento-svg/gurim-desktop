@@ -1,12 +1,15 @@
 #!/usr/bin/python3 -I
-"""Prova da tela de login: ligou o PC com ela e ninguém entrou? No próximo início, a de antes volta sozinha.
+"""Prova da tela de login: se ela não consegue abrir, a de antes volta sozinha no próximo início.
 
-O arquivo "prova" existe só enquanto falta a primeira entrada. 0: o PC ainda não ligou com a tela nova. 1: já ligou.
+O arquivo "prova" existe só enquanto falta a primeira entrada. 0: o PC ainda não ligou com a tela nova. 1: ligou, mas ela não chegou a abrir.
+aberta N: ela abriu em N inícios seguidos e ninguém entrou. Instalar o sistema, ver a tela e desligar é normal: só depois de TENTATIVAS
+inícios assim ela é trocada, para quem vê a tela e mesmo assim não consegue entrar por ela.
 """
-import os, subprocess, sys, time
+import os, re, signal, subprocess, sys, time
 
 PROVA, VOLTOU = "/var/lib/gurim-login/prova", "/var/lib/gurim-login/voltou"
 ATIVA = "/etc/sddm.conf.d/zz-gurim-login.conf"
+TENTATIVAS, FIRME, CEDO = 5, 6, 40  # inícios sem ninguém entrar; segundos da tela aberta sem cair; desligar antes disto não prova nada
 
 
 def gravar(texto):
@@ -32,37 +35,62 @@ def inicio():
     """Antes do SDDM."""
     try:
         with open(PROVA, encoding="utf-8", errors="replace") as f:
-            ja_ligou = f.read().strip() != "0"
+            antes = f.read().strip()
     except FileNotFoundError:
         return
     if not os.path.exists(ATIVA):
         tirar(PROVA)
-    elif ja_ligou:
+    elif antes.split()[:1] == ["1"] or vezes(antes) >= TENTATIVAS:
         tirar(ATIVA)
         with open(VOLTOU, "w", encoding="utf-8") as f:
             f.write(time.strftime("%d/%m/%Y %H:%M\n"))
         tirar(PROVA)
         print("Ninguém entrou pela tela do Gurim da última vez: a tela de antes voltou.")
     else:
-        gravar("1\n")
+        gravar(f"1 {vezes(antes)}\n" if vezes(antes) else "1\n")
+
+
+def vezes(texto):
+    m = re.fullmatch(r"(?:aberta|1) (\d{1,3})", texto)
+    return int(m[1]) if m else 0
 
 
 def servicos():
+    """(tipo, serviço, número) de cada sessão de pessoa ou de tela de entrada."""
     def ctl(*a):
         return subprocess.run(["loginctl", *a], capture_output=True, text=True, timeout=10, check=False).stdout
     for linha in ctl("list-sessions", "--no-legend").splitlines():
         dados = dict(l.split("=", 1) for l in ctl("show-session", linha.split()[0], "-p", "Service", "-p", "Class").splitlines() if "=" in l)
-        if dados.get("Class") == "user":
-            yield dados.get("Service", "")
+        if dados.get("Class") in ("user", "greeter"):
+            yield dados["Class"], dados.get("Service", ""), linha.split()[0]
 
 
 def espera():
     """Depois do SDDM: a primeira pessoa que entrar por ele encerra a prova."""
+    try:
+        with open(PROVA, encoding="utf-8", errors="replace") as f:
+            n = vezes(f.read().strip())
+    except FileNotFoundError:
+        return
+    comecou, abriu, desde = time.monotonic(), False, {}
+
+    def desligando(*_):
+        if not abriu and time.monotonic() - comecou < CEDO and os.path.exists(PROVA):
+            gravar(f"aberta {n}\n" if n else "0\n")
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, desligando)
     while os.path.exists(PROVA):
         try:
-            achados = set(servicos())
+            sessoes = list(servicos())
         except (OSError, subprocess.SubprocessError, IndexError):
-            achados = set()
+            sessoes = []
+        achados = {servico for tipo, servico, _n in sessoes if tipo == "user"}
+        # A mesma tela de entrada, no ar há alguns segundos: ela abriu e não está caindo e voltando.
+        agora = time.monotonic()
+        desde = {num: desde.get(num, agora) for tipo, _s, num in sessoes if tipo == "greeter"}
+        if not abriu and any(agora - t >= FIRME for t in desde.values()):
+            abriu = True
+            gravar(f"aberta {n + 1}\n")
         if "sddm" in achados:
             tirar(PROVA)
             tirar(VOLTOU)

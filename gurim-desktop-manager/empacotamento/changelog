@@ -1,3 +1,12 @@
+gurim-desktop-manager (0.1.0~alfa3) resolute; urgency=medium
+
+  * Desinstalar uma área de trabalho tira todas as peças dela, sem deixar sobras. Instalar traz a área completa.
+  * O Plasma pode ser desinstalado a qualquer momento. Se ele estiver em uso, sai quando o PC ligar de novo.
+  * Continua proibido desinstalar as duas.
+  * Instalar o Plasma não muda mais o padrão de quem já usa o Gurim Desktop.
+
+ -- Gurim OS <contato@gurimos.cloud>  Fri, 01 Jan 2027 21:48:52 -0300
+
 gurim-desktop-manager (0.1.0~alfa2) resolute; urgency=medium
 
   * O Plasma X11 só aparece na tela de entrada quando o Plasma é o escolhido.

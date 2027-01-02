@@ -8,16 +8,52 @@ import os
 import re
 import tempfile
 
+# O Plasma inteiro, na mesma lista que a imagem do Gurim OS usa. Uma peça nova do Plasma entra aqui: o que não está na lista ficaria de sobra.
+PLASMA = ("plasma-desktop", "plasma-workspace", "plasma-session-wayland", "plasma-session-x11", "kwin-wayland", "kwin-x11", "kwin-addons", "kwin-style-aurorae",
+          "systemsettings", "powerdevil", "plasma-nm", "bluedevil", "plasma-widgets-addons", "ksystemstats", "milou", "polkit-kde-agent-1", "kde-config-sddm",
+          "sddm-theme-breeze", "kde-config-screenlocker", "kde-config-gtk-style", "kde-config-flatpak", "xdg-desktop-portal-kde", "plasma-browser-integration",
+          "plasma-disks", "plasma-firewall", "kwin-better-blur-dx-gurim")
+# Peças do Plasma que outro programa pode usar (o Gurim Smart antigo usa as duas primeiras): só saem se ninguém mais precisar delas.
+TALVEZ = ("kscreen", "plasma-pa", "kactivitymanagerd")
+# Peças sem janela que os apps do Gurim também usam: entram com o Plasma, mas não saem com ele.
+DOS_DOIS = ("plasma-integration", "breeze", "breeze-gtk-theme", "qml6-module-org-kde-ksysguard")
+# Nunca saem junto com uma área de trabalho, nem como sobra: sem eles o PC fica sem entrada, rede, som ou apps.
+FICAM = r"(gurim-(?!desktop$)|ilha$|sddm$|network-manager|bluez|upower|power-profiles-daemon|pipewire|wireplumber|polkitd|pkexec|xwayland|xdg-desktop-portal(-gtk|-wlr)?$|kio6$|kwallet|libpam-|linux-|nvidia-|systemd|dbus|apt$|python3$)"
+
 AMBIENTES = {
     "gde": {"nome": "Gurim Desktop", "sessoes": ("wayland-sessions/gurim-desktop.desktop",),
             "precisa": ("usr/lib/gurim-desktop/sessao", "usr/lib/gurim-desktop/bin/umbriel", "usr/bin/ilha"),
-            "pacotes": ("gurim-desktop", "gurim-login", "gurim-pin"), "remover": ("gurim-desktop",), "podem_sair": r"gurim-desktop$", "rodando": "umbriel"},
+            "pacotes": ("gurim-desktop", "gurim-login", "gurim-pin"), "opcionais": (), "remover": ("gurim-desktop",), "talvez": (), "podem_sair": r"gurim-desktop$", "rodando": "umbriel"},
     "plasma": {"nome": "KDE Plasma", "sessoes": ("wayland-sessions/plasma.desktop", "xsessions/plasmax11.desktop"),
                "precisa": ("usr/bin/startplasma-wayland", "usr/bin/kwin_wayland", "usr/bin/plasmashell"),
-               "pacotes": ("plasma-desktop", "plasma-workspace", "plasma-session-wayland"), "remover": ("plasma-workspace", "plasma-desktop"),
-               "podem_sair": r"(plasma-(desktop|workspace|session-wayland|session-x11|widgets-addons)|kinfocenter|sddm-theme-breeze)$", "rodando": "plasmashell"},
+               "pacotes": ("plasma-desktop", "plasma-workspace", "plasma-session-wayland"), "opcionais": PLASMA[3:] + TALVEZ + DOS_DOIS, "remover": PLASMA, "talvez": TALVEZ + ("kdenetwork-filesharing",),
+               "podem_sair": r"(plasma-|kwin-|kde-config-|kinfocenter$|krdp$|kscreen$|kactivitymanagerd$|kdenetwork-filesharing$|kdeplasma-addons)", "rodando": "plasmashell"},
 }
 MARCA = "X-Gurim-DesktopManager=true"
+
+
+PENDENTE = "var/lib/gurim-desktop-manager/remover"  # a área que sai quando o PC ligar
+
+
+def simular(alvo, correr, talvez=()):
+    """O que sai ao remover estes pacotes: (diretos, sobras). Os de "talvez" só entram se não levarem nenhum outro programa. Sobra é só o que fica sem uso por causa disto; o que já estava sem uso não é tocado.
+
+    correr(argumentos) devolve a saída do apt-get simulado, ou None se ele recusou.
+    """
+    def saem(t):
+        return [p.split(":")[0] for p in re.findall(r"^(?:Remv|Purg) (\S+)", t or "", re.M)]
+    base = set(saem(correr(["remove", "--", *alvo])))
+    for p in talvez:
+        com = set(saem(correr(["remove", "--", *alvo, p])))
+        if com and com <= base | {p}:
+            alvo, base = [*alvo, p], com
+    direto = correr(["remove", "--", *alvo])
+    if direto is None or re.search(r"^Inst ", direto, re.M):
+        return [], []
+    diretos = saem(direto)
+    ja_sobravam = set(saem(correr(["autoremove"])))
+    sobras = [p for p in saem(correr(["--auto-remove", "remove", "--", *alvo])) if p not in diretos and p not in ja_sobravam and not re.match(FICAM, p)]
+    return diretos, sobras
 
 
 class Recusa(Exception):
@@ -286,6 +322,11 @@ def versao(pacote):
     import subprocess
     r = subprocess.run(["dpkg-query", "-W", "-f", "${db:Status-Status} ${Version}", pacote], capture_output=True, text=True, check=False).stdout
     return r.split(" ", 1)[1] if r.startswith("installed ") else None
+
+
+def talvez(a, ver=versao):
+    """As peças de TALVEZ que estão no PC. O compartilhamento de rede do KDE só sai se o Gurim Compartilhar estiver no lugar dele."""
+    return [p for p in AMBIENTES[a]["talvez"] if ver(p) and (p != "kdenetwork-filesharing" or ver("gurim-compartilhar"))]
 
 
 def em_uso(a, proc="/proc"):

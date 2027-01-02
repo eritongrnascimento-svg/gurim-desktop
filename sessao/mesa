@@ -13,7 +13,12 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("PangoCairo", "1.0")
+# A mesa liga antes do portal: se o GTK perguntasse a ele, um esperaria o outro por 25 segundos. Os programas que ela abre recebem a variável de volta.
+_portal = os.environ.pop("GTK_USE_PORTAL", None)
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell as Camada, Pango, PangoCairo  # noqa: E402
+Gtk.init_check()
+if _portal:
+    os.environ["GTK_USE_PORTAL"] = _portal
 import visual as V  # noqa: E402
 import papeis  # noqa: E402
 import destaque  # noqa: E402
@@ -664,7 +669,14 @@ class Mesa:
                 resposta.return_dbus_error("org.freedesktop.DBus.Error.Failed", str(e))
             return
         resposta.return_value(None)
-        for uri in list(a[0])[:20]:
+        # "Mostrar na pasta" dos outros programas: o Gurim Files já chega com o arquivo marcado. Só endereços, nunca opções.
+        uris = [u for u in a[0][:20] if u.startswith("file:///") and len(u) < 8192]
+        if metodo != "ShowItemProperties" and uris and os.access("/usr/bin/gurim-files", os.X_OK):
+            vez = {"XDG_ACTIVATION_TOKEN": a[1], "DESKTOP_STARTUP_ID": a[1]} if 0 < len(a[1]) < 512 and "\0" not in a[1] else {}
+            subprocess.Popen(["/usr/bin/gurim-files", "--pastas" if metodo == "ShowFolders" else "--mostrar", *uris], env={**os.environ, **vez},
+                             stdin=subprocess.DEVNULL, start_new_session=True)
+            return
+        for uri in a[0][:20]:
             p = Gio.File.new_for_uri(uri).get_path()
             if not p or not os.path.lexists(p):
                 continue

@@ -2,7 +2,8 @@
 """Pergunta qual gerenciador de arquivos abre as pastas no Gurim Desktop.
 
 A escolha vai para ~/.config/gurim-mimeapps.list, que só esta sessão lê: no Plasma nada muda.
-Com --primeira (ao entrar), só aparece se houver mais de um instalado e a pessoa ainda não tiver escolhido.
+Com o Gurim Files instalado, ele é sempre o padrão e nada é perguntado. Sem ele, --primeira (ao entrar) só aparece se houver mais de um
+instalado e a pessoa ainda não tiver escolhido.
 """
 import configparser, os, sys
 sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/gurim"]
@@ -112,6 +113,8 @@ def main():
     apps = gerenciadores()
     ids = [a.get_id() for a in apps]
     if "--primeira" in sys.argv[1:]:
+        if "io.github.gurim.Files.desktop" in ids:
+            return  # com o Gurim Files não há o que perguntar: "preparar" já deixou ele como padrão
         salvo = ler().get("Default Applications", TIPO, fallback="").strip(";")
         if len(apps) < 2 or salvo in ids:
             return

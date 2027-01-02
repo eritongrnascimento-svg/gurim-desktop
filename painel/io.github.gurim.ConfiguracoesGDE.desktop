@@ -1,0 +1,10 @@
+# Só existe para o Gurim Ícones desenhar o ícone das Configurações também sem o Plasma. Na grade aparece a systemsettings.desktop do Gurim Desktop.
+[Desktop Entry]
+Type=Application
+Name=Configurações do Gurim
+Comment=O painel de controle do Gurim Desktop
+Exec=/usr/lib/gurim-desktop/configuracoes %U
+Icon=preferences-system
+Categories=Settings;
+Keywords=configurações;ajustes;painel;controle;settings;
+OnlyShowIn=Gurim;
